@@ -132,14 +132,18 @@ function overpass(q) {
   const t = Date.now(), order = OVERPASS.map((_, i) => (ovPref + i) % OVERPASS.length).sort((a, b) => (ovDead[a] > t) - (ovDead[b] > t));
   const ctrls = []; let done = false, left = order.length, lastErr = null;
   return new Promise((res, rej) => {
-    order.forEach((i, k) => setTimeout(async () => {
+    const tryOne = async (i) => {
       if (done) return; const c = new AbortController(); ctrls.push(c); const to = setTimeout(() => c.abort(), 40000);
       try { const r = await fetch(OVERPASS[i], { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: c.signal });
         if (!r.ok) throw new Error("Overpass " + r.status); const j = await r.json(); if (String(j.remark || "").includes("runtime error")) throw new Error("Overpass Zeitüberschreitung");
         if (!done) { done = true; ovPref = i; ovDead[i] = 0; ctrls.forEach((x) => x !== c && x.abort()); res(j); }
-      } catch (e) { if (!done) { lastErr = e; ovDead[i] = Date.now() + 600000; } }
+      } catch (e) { if (!done) { lastErr = e; ovDead[i] = Date.now() + 600000; kick(); } }
       finally { clearTimeout(to); if (--left === 0 && !done) rej(lastErr || new Error("keine Verbindung")); }
-    }, k * 4000));
+    };
+    // nächster Server nach 4 s – oder sofort, sobald einer scheitert
+    let started = 0; const timers = [];
+    const kick = () => { if (done || started >= order.length) return; const k = started++; tryOne(order[k]); timers.forEach(clearTimeout); if (started < order.length) timers.push(setTimeout(kick, 4000)); };
+    kick();
   });
 }
 function parsePois(j) {
@@ -175,16 +179,23 @@ async function loadCells(cells, onPart) {
   const out = [], todo = [], maxAge = 30 * 86400e3;
   for (const k of cells) { const c = await idbGet("cells", k).catch(() => null); if (c && Date.now() - c.t < maxAge) out.push(...c.items); else todo.push(k); }
   if (out.length || !todo.length) onPart && onPart(out.slice(), 0, todo.length);
-  let fails = 0, done = 0;
-  for (let i = 0; i < todo.length; i += 4) {
-    const batch = todo.slice(i, i + 4);
-    try { const list = parsePois(await overpass(cellQuery(batch))), by = {};
-      for (const p of list) (by[cellKey(p.lat, p.lon)] = by[cellKey(p.lat, p.lon)] || []).push(p);
-      for (const k of batch) { await idbPut("cells", k, { t: Date.now(), items: by[k] || [] }).catch(() => {}); out.push(...(by[k] || [])); }
-    } catch (e) { fails += batch.length; }
-    done += batch.length; onPart && onPart(out.slice(), done, todo.length);
+  let done = 0, pending = todo;
+  // bis zu 3 Durchgänge: fehlgeschlagene Kacheln mit kleineren Abfragen erneut versuchen (sonst fehlen ganze Streifen)
+  for (let round = 0; round < 3 && pending.length; round++) {
+    if (round) await new Promise((r) => setTimeout(r, round === 1 ? 3000 : 8000));
+    const failed = [], size = round ? 2 : 4;
+    for (let i = 0; i < pending.length; i += size) {
+      const batch = pending.slice(i, i + size);
+      try { const list = parsePois(await overpass(cellQuery(batch))), by = {};
+        for (const p of list) (by[cellKey(p.lat, p.lon)] = by[cellKey(p.lat, p.lon)] || []).push(p);
+        for (const k of batch) { await idbPut("cells", k, { t: Date.now(), items: by[k] || [] }).catch(() => {}); out.push(...(by[k] || [])); }
+      } catch (e) { failed.push(...batch); }
+      if (!round) done += batch.length;
+      onPart && onPart(out.slice(), done, todo.length);
+    }
+    pending = failed;
   }
-  return { all: out, fails, n: todo.length };
+  return { all: out, fails: pending.length, n: todo.length };
 }
 function routeGrid(pts) {
   const thin = []; let cum = 0, last = null; const cs = [];
@@ -200,8 +211,10 @@ async function poisForRoute(pts, tag) {
   const cells = [...seen.entries()].sort((a, b) => { const da = a[1] - startD, db = b[1] - startD; return (da >= -2000 ? da : 1e9 - da) - (db >= -2000 ? db : 1e9 - db); }).map((e) => e[0]);
   const keep = (list) => { const s = new Set(), res = []; for (const p of list) { const n = g.near(p.lat, p.lon); if (!n || n[1] > (RADIUS[p.cat] || 700)) continue; const k = p.lat.toFixed(5) + p.lon.toFixed(5) + p.cat; if (!s.has(k)) { s.add(k); res.push(p); } } return res; };
   const r = await loadCells(cells, (part, k, n) => { if (k < n) cb("setPois", { tag, items: keep(part), partial: true }); });
-  if (r.n && r.fails === r.n) { toast("POIs nicht geladen (OpenStreetMap-Server ausgelastet?)"); return; }
-  const items = keep(r.all); if (r.n) toast(`${items.length} POIs entlang der Route geladen · © OpenStreetMap-Mitwirkende`);
+  if (r.n && r.fails === r.n) { toast("POIs nicht geladen (OpenStreetMap-Server ausgelastet?) – neuer Versuch in 2 min"); setTimeout(() => poisForRoute(pts, tag), 120000); return; }
+  const items = keep(r.all);
+  if (r.fails) { toast(`${items.length} POIs geladen – ${r.fails} Gebiete fehlen (Server ausgelastet), versuche es in 2 min erneut`); setTimeout(() => poisForRoute(pts, tag), 120000); }
+  else if (r.n) toast(`${items.length} POIs entlang der Route geladen · © OpenStreetMap-Mitwirkende`);
   cb("setPois", { tag, items });
 }
 async function poisNear(lat, lon, radius, seq) {
