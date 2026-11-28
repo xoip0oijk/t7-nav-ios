@@ -1,0 +1,59 @@
+name: T7Nav
+options:
+  bundleIdPrefix: de.t7nav
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    CODE_SIGN_STYLE: Automatic
+targets:
+  T7Nav:
+    type: application
+    platform: iOS
+    sources:
+      - path: T7Nav/Sources
+      - path: T7Nav/Assets.xcassets
+      - path: T7Nav/Web
+        type: folder
+        buildPhase: resources
+    info:
+      path: T7Nav/Info.plist
+      properties:
+        CFBundleDisplayName: T7 Nav
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - location
+          - audio
+          - bluetooth-central
+        NSLocationWhenInUseUsageDescription: "T7 Nav zeigt deine Position auf der Karte, navigiert und zählt die gefahrenen Kilometer."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Damit Navigation, Ansagen und GPX-Aufnahme auch bei gesperrtem Bildschirm weiterlaufen."
+        NSBluetoothAlwaysUsageDescription: "Für den OBD-Adapter (Bluetooth LE) an der Ténéré: Tempo, Drehzahl, Gang, Temperatur."
+        NSMotionUsageDescription: "Für die Sturzerkennung: ein harter Schlag mit anschließendem Stillstand löst den Notruf-Countdown aus."
+        LSApplicationQueriesSchemes:
+          - shortcuts
+          - sms
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.t7nav.ios
+        INFOPLIST_FILE: T7Nav/Info.plist
+        GENERATE_INFOPLIST_FILE: NO

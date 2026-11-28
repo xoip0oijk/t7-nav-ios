@@ -1,0 +1,6 @@
+build/
+simbuild/
+Payload/
+*.ipa
+T7Nav.xcodeproj/
+__pycache__/

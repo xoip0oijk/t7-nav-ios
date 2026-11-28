@@ -1,0 +1,62 @@
+name: iOS-App bauen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode-Version
+        run: xcodebuild -version
+      - name: Projekt erzeugen (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Für iPhone bauen (unsigniert – AltStore/SideStore signiert mit deiner Apple-ID)
+        run: |
+          xcodebuild -project T7Nav.xcodeproj -scheme T7Nav -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -n 60
+          test -d build/Build/Products/Release-iphoneos/T7Nav.app
+      - name: IPA packen
+        run: |
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/T7Nav.app Payload/
+          zip -qr T7Nav.ipa Payload && ls -la T7Nav.ipa
+      - name: Simulator-Test (startet die App und macht Bildschirmfotos)
+        run: |
+          xcodebuild -project T7Nav.xcodeproj -scheme T7Nav -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | tail -n 20
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-7]" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "Simulator: $DEV"
+          xcrun simctl boot "$DEV" && sleep 25
+          xcrun simctl privacy "$DEV" grant location de.t7nav.ios || true
+          xcrun simctl location "$DEV" set 48.598,8.201 || true
+          xcrun simctl install "$DEV" simbuild/Build/Products/Debug-iphonesimulator/T7Nav.app
+          xcrun simctl launch "$DEV" de.t7nav.ios
+          sleep 20
+          mkdir -p shots
+          xcrun simctl io "$DEV" screenshot shots/start.png
+          sleep 20
+          xcrun simctl io "$DEV" screenshot shots/nach-40s.png
+          xcrun simctl spawn "$DEV" log show --last 2m --predicate 'process == "T7Nav"' --style compact > shots/log.txt 2>&1 || true
+          tail -n 40 shots/log.txt || true
+      - name: Ergebnisse hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: T7Nav-ios
+          path: |
+            T7Nav.ipa
+            shots/
+      - name: Release mit IPA (für AltStore/SideStore)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: T7 Nav iOS – Build ${{ github.run_number }}
+          body: "Unsignierte IPA – mit AltStore oder SideStore installieren (signiert mit deiner kostenlosen Apple-ID)."
+          files: T7Nav.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+permissions:
+  contents: write
