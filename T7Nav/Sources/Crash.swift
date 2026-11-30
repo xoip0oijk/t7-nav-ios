@@ -18,7 +18,7 @@ final class CrashService {
     var posText = "\nPosition unbekannt"
 
     private var ref = [0.0, 0.0, 0.0], refN = 0, grav = [0.0, 0.0, -1.0]
-    private var impactT = 0.0, impactG = 0.0, lastFastT = 0.0, since = 0.0, fired = -1e9
+    private var impactT = 0.0, impactG = 0.0, lastFastT = 0.0, since = 0.0, fired = -1e9, hiN = 0, stopT = 0.0
 
     private(set) var countdownActive = false
     private(set) var lastWhy = ""
@@ -52,16 +52,20 @@ final class CrashService {
             lastFastT = t
             if g > 0.7 && g < 1.3 { let k = refN < 200 ? 1.0 / Double(refN + 1) : 0.005; refN += 1; for i in 0..<3 { ref[i] += (grav[i] - ref[i]) * k } }
         }
-        if g > 3.5 && t - lastFastT < 5 { impactT = t; impactG = max(impactG, g) }
-        if impactT == 0 || t - impactT > 60 { impactT = 0; impactG = 0; since = 0; return }
+        hiN = g > 3.5 ? hiN + 1 : 0                                  // ≥ 3 Werte in Folge (≈ 60 ms), keine Einzelspitzen
+        if hiN >= 3 && t - lastFastT < 5 { if impactT == 0 { stopT = 0 }; impactT = t; impactG = max(impactG, g) }
+        if impactT == 0 || t - impactT > 60 { impactT = 0; impactG = 0; since = 0; stopT = 0; return }
+        if spd < 3 { if stopT == 0 { stopT = t } } else { stopT = 0 }
         let la = (ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2]).squareRoot(), lb = (grav[0] * grav[0] + grav[1] * grav[1] + grav[2] * grav[2]).squareRoot()
         let tilt = la > 0.3 && lb > 0.3 ? acos(max(-1, min(1, (ref[0] * grav[0] + ref[1] * grav[1] + ref[2] * grav[2]) / (la * lb)))) * 180 / .pi : 0
-        let bad = refN > 50 && (tilt > 50 || (spd < 3 && t - impactT > 3))
-        if bad && spd < 5 { if since == 0 { since = t } } else { since = 0 }
+        // liegt (> 50° gedreht) und steht – Stillstand allein nur bei sehr hartem Schlag direkt davor
+        let hardStop = impactG > 6 && stopT > 0 && stopT - impactT <= 3
+        let bad = spd < 3 && ((refN > 50 && tilt > 50) || hardStop)
+        if bad { if since == 0 { since = t } } else { since = 0 }
         if since > 0 && t - since > 12 && t - fired > 120 {
             fired = t
             let why = String(format: "Schlag %.1f g, Lage %d° gedreht", impactG, Int(tilt))
-            impactT = 0; impactG = 0; since = 0
+            impactT = 0; impactG = 0; since = 0; stopT = 0
             DispatchQueue.main.async { self.onSuspect?(why) }
         }
     }

@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="T7 Simple">
+<meta name="theme-color" content="#06080b">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>T7 Simple · GPX-Navigation</title>
+<style>
+/* T7 Simple: GPX-Navigation für iPad und iPhone, hochkant und quer. Eine Datei, keine Abhängigkeiten. */
+:root { --bg: #06080b; --tile: #12171e; --tile2: #1c232c; --fg: #f4f6f8; --dim: #8c96a3; --acc: #1474ff; --go: #1f9d50; --warn: #f29900; --bad: #d92626; --line: #262e38;
+  --sat: env(safe-area-inset-top); --sab: env(safe-area-inset-bottom); --sal: env(safe-area-inset-left); --sar: env(safe-area-inset-right); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { touch-action: manipulation; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 500 16px -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.app { position: fixed; inset: 0; display: grid; }
+/* quer: Karte links, Infospalte rechts · hochkant: Karte oben, Infofeld unten */
+@media (orientation: landscape) { .app { grid-template-columns: 1fr minmax(300px, 34vw); } .side { border-left: 1px solid var(--line); padding: calc(10px + var(--sat)) calc(12px + var(--sar)) calc(10px + var(--sab)) 12px; } }
+@media (orientation: portrait) { .app { grid-template-rows: 1fr auto; } .side { border-top: 1px solid var(--line); padding: 10px calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal)); } }
+.map { position: relative; overflow: hidden; touch-action: none; background: #20262e; }
+.map canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.side { background: var(--bg); display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+/* Manöverkarte */
+.man { display: flex; align-items: center; gap: 14px; background: var(--tile); border-radius: 20px; padding: 12px 16px; min-height: 110px; }
+.man svg { flex: none; width: 84px; height: 84px; }
+.man .t { min-width: 0; flex: 1; }
+.man .d { font: 800 46px/1 -apple-system, "SF Pro Display", Inter, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.man .d small { font-size: 22px; font-weight: 700; margin-left: 4px; color: var(--dim); }
+.man .l { font-weight: 700; font-size: 21px; line-height: 1.2; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.man .n { font-weight: 600; font-size: 15px; color: var(--dim); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.man.off { background: #5a1414; } .man.fin { background: #11421f; } .man.idle { background: var(--tile); }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.st { background: var(--tile); border-radius: 16px; padding: 8px 12px; }
+.st small { display: block; font-weight: 700; font-size: 13px; color: #a9b3bf; text-transform: uppercase; letter-spacing: .06em; }
+.st b { font: 800 32px/1.1 -apple-system, "SF Pro Display", Inter, sans-serif; font-variant-numeric: tabular-nums; }
+.st i { font-style: normal; font-weight: 700; font-size: 15px; color: var(--dim); margin-left: 3px; }
+.prof { background: var(--tile); border-radius: 16px; padding: 6px 8px; flex: 1; min-height: 70px; max-height: 38vh; position: relative; }
+.prof canvas { position: absolute; inset: 6px 8px; width: calc(100% - 16px); height: calc(100% - 12px); display: block; }
+.bar { display: flex; gap: 8px; margin-top: auto; }
+.bar button { flex: 1; background: var(--tile2); border-radius: 14px; padding: 14px 6px; font-weight: 800; font-size: 17px; }
+.bar button.go { background: var(--go); } .bar button.red { background: #4a1a1a; }
+@media (orientation: portrait) {
+  .side { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "man man" "stats stats" "prof prof" "bar bar"; }
+  .man { grid-area: man; } .stats { grid-area: stats; grid-template-columns: repeat(2, 1fr); } .prof { grid-area: prof; height: 90px; flex: none; } .bar { grid-area: bar; }
+}
+@media (orientation: portrait) and (min-width: 700px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+@media (orientation: landscape) and (min-width: 1100px) { .man .d { font-size: 56px; } .man .l { font-size: 24px; } .st b { font-size: 38px; } .man svg { width: 96px; height: 96px; } }
+@media (orientation: portrait) and (max-height: 700px) { .prof { display: none !important; } .man { min-height: 76px; } }
+@media (orientation: portrait) and (max-width: 500px) {   /* iPhone hochkant */
+  .stats { grid-template-columns: repeat(2, 1fr); } .st b { font-size: 26px; } .man .d { font-size: 38px; } .man svg { width: 66px; height: 66px; } .man { min-height: 90px; }
+  .prof { height: 64px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {   /* iPhone quer */
+  .man { min-height: 74px; padding: 8px 12px; } .man svg { width: 56px; height: 56px; } .man .d { font-size: 32px; } .man .l { font-size: 17px; } .man .n { display: none; }
+  .st b { font-size: 22px; } .st { padding: 5px 10px; } .prof { display: none; } .bar button { padding: 0 4px; min-height: 50px; font-size: 16px; } .side { gap: 6px; }
+}
+/* Kartenknöpfe */
+.mbtn { position: absolute; display: flex; flex-direction: column; gap: 10px; z-index: 2; }
+.mbtn.r { right: 12px; top: calc(12px + var(--sat)); }
+@media (orientation: portrait) { .mbtn.r { right: calc(12px + var(--sar)); } }
+.mbtn.l { left: calc(12px + var(--sal)); top: calc(12px + var(--sat)); }
+.mbtn button { width: 58px; height: 58px; border-radius: 16px; background: rgba(12,16,22,.86); font-size: 26px; font-weight: 800; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.mbtn button.on { background: var(--acc); }
+.badge { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--sab)); z-index: 2; background: rgba(12,16,22,.86); padding: 8px 14px; border-radius: 12px; font-weight: 700; font-size: 15px; white-space: nowrap; pointer-events: none; }
+.badge:empty { display: none; }
+.spd { position: absolute; left: calc(12px + var(--sal)); bottom: calc(14px + var(--sab)); z-index: 2; width: 92px; height: 92px; border-radius: 50%; background: rgba(255,255,255,.95); color: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+.spd b { font: 800 36px/1 -apple-system, Inter, sans-serif; font-variant-numeric: tabular-nums; } .spd small { font-weight: 700; font-size: 12px; color: #555; }
+@media (orientation: portrait) { .spd { display: none; } }
+/* Bibliothek / Blätter */
+.sheet { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; padding: calc(14px + var(--sat)) calc(16px + var(--sar)) calc(14px + var(--sab)) calc(16px + var(--sal)); }
+.sheet[hidden], .pop[hidden] { display: none; }
+.sheet h1 { margin: 0; font: 800 30px -apple-system, "SF Pro Display", Inter, sans-serif; }
+.sheet h1 span { color: var(--acc); }
+.sheet .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.sheet .top .sp { flex: 1; }
+.sheet .top button, .pop button { background: var(--tile2); border-radius: 14px; padding: 13px 16px; font-weight: 800; font-size: 17px; }
+.sheet .top button.go, .pop button.go { background: var(--go); }
+.list { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; align-content: start; -webkit-overflow-scrolling: touch; }
+.trk { background: var(--tile); border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.trk b { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk span { color: var(--dim); font-weight: 600; }
+.empty { color: var(--dim); text-align: center; padding: 40px 10px; font-size: 18px; line-height: 1.5; }
+.pop { position: fixed; z-index: 11; left: 50%; bottom: calc(16px + var(--sab)); transform: translateX(-50%); width: min(560px, 94vw); background: var(--tile); border-radius: 22px; padding: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 10px; max-height: 86dvh; overflow: auto; }
+@media (orientation: landscape) and (max-height: 500px) { .pop { width: min(760px, 96vw); } .pop .row { grid-template-columns: repeat(4, 1fr); } .pop button { padding: 10px 8px; font-size: 15px; } }
+.pop h2 { margin: 0; font-size: 22px; } .pop p { margin: 0; color: var(--dim); font-weight: 600; }
+.pop .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pop button { width: 100%; }
+.pop button.red { background: #4a1a1a; } .pop button.sel { outline: 3px solid var(--acc); }
+.toast { position: fixed; z-index: 20; left: 50%; top: calc(16px + var(--sat)); transform: translateX(-50%); background: rgba(12,16,22,.94); padding: 12px 18px; border-radius: 14px; font-weight: 700; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; text-align: center; }
+body.night .map canvas { filter: brightness(.62) contrast(1.1); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="map" id="map"><canvas id="c"></canvas>
+    <div class="mbtn l"><button id="bLib" title="Bibliothek">☰</button><button id="bMenu" title="Menü">⋯</button></div>
+    <div class="mbtn r"><button id="bIn">＋</button><button id="bOut">−</button><button id="bCtr" title="Position">◎</button><button id="bRot" title="Ausrichtung">N</button></div>
+    <div class="spd"><b id="spdV">–</b><small>km/h</small></div>
+    <div class="badge" id="badge"></div>
+  </div>
+  <div class="side" id="side">
+    <div class="man idle" id="man"><svg id="manIco" viewBox="0 0 100 100"></svg><div class="t"><div class="d" id="manD">GPX laden</div><div class="l" id="manL">☰ Bibliothek → Track wählen</div><div class="n" id="manN"></div></div></div>
+    <div class="stats">
+      <div class="st"><small>Tempo</small><b id="sSpd">–</b><i>km/h</i></div>
+      <div class="st"><small>Noch</small><b id="sRem">–</b><i>km</i></div>
+      <div class="st"><small>Ankunft</small><b id="sEta">–</b><i id="sEtaU"></i></div>
+      <div class="st"><small>Höhe</small><b id="sEle">–</b><i id="sEleU">m</i></div>
+    </div>
+    <div class="prof"><canvas id="pc"></canvas></div>
+    <div class="bar"><button id="bGo" class="go">▶ Start</button><button id="bVoice">🔊</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="lib">
+  <div class="top"><h1>T7 <span>Simple</span></h1><span class="sp"></span>
+    <button id="bImp" class="go">＋ GPX importieren</button><button id="bFree">Karte ohne Track</button><button id="bHelp">❓</button></div>
+  <input type="file" id="file" multiple hidden>
+  <div class="list" id="list"></div>
+</div>
+<div class="pop" id="pop" hidden></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// =====================================================================  Grundlagen
+const $ = (id) => document.getElementById(id);
+const NATIVE = !!window.T7S_NATIVE;   // iOS-App setzt das (GPS, Sprache, Teilen kommen dann nativ)
+const de = (v, d = 0) => Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const R2 = Math.PI / 180;
+function dist(a, b) { const dLa = (b[0] - a[0]) * R2, dLo = (b[1] - a[1]) * R2, s = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * R2) * Math.cos(b[0] * R2) * Math.sin(dLo / 2) ** 2; return 12742000 * Math.asin(Math.min(1, Math.sqrt(s))); }
+function bearing(a, b) { const y = Math.sin((b[1] - a[1]) * R2) * Math.cos(b[0] * R2), x = Math.cos(a[0] * R2) * Math.sin(b[0] * R2) - Math.sin(a[0] * R2) * Math.cos(b[0] * R2) * Math.cos((b[1] - a[1]) * R2); return (Math.atan2(y, x) / R2 + 360) % 360; }
+const angDiff = (a, b) => ((b - a + 540) % 360) - 180;   // −180…180, positiv = rechts
+function toast(t, ms = 2400) { const el = $("toast"); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.opacity = 0, ms); }
+function post(m) { try { window.webkit.messageHandlers.t7s.postMessage(m); return true; } catch (e) { return false; } }
+const SET = Object.assign({ layer: "topo", northUp: false, voice: true, curves: "normal", night: false, z: 15 }, (() => { try { return JSON.parse(localStorage.getItem("t7s_set") || "{}"); } catch (e) { return {}; } })());
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+const saveSet = () => store.set("t7s_set", JSON.stringify(SET));
+
+// =====================================================================  Speicher (IndexedDB)
+const DB = {
+  db: null,
+  open() { return this.db ? Promise.resolve(this.db) : new Promise((res, rej) => { const r = indexedDB.open("t7simple", 1); r.onupgradeneeded = () => r.result.createObjectStore("tracks", { keyPath: "id" }); r.onsuccess = () => res(this.db = r.result); r.onerror = () => rej(r.error); }); },
+  tx(mode, fn) { return this.open().then((db) => new Promise((res, rej) => { const t = db.transaction("tracks", mode), s = t.objectStore("tracks"), q = fn(s); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); })); },
+  // Ersatz, falls IndexedDB fehlt (manche WebViews): localStorage (reicht für etliche Tracks)
+  ls: () => { try { return JSON.parse(localStorage.getItem("t7s_tracks") || "[]"); } catch (e) { return []; } },
+  lsSave(a) { localStorage.setItem("t7s_tracks", JSON.stringify(a)); },
+  all() { return this.tx("readonly", (s) => s.getAll()).catch(() => this.ls()); },
+  get(id) { return this.tx("readonly", (s) => s.get(id)).catch(() => this.ls().find((x) => x.id === id)); },
+  put(t) { return this.tx("readwrite", (s) => s.put(t)).catch(() => { const a = this.ls().filter((x) => x.id !== t.id); a.push(t); this.lsSave(a); }); },
+  del(id) { return this.tx("readwrite", (s) => s.delete(id)).catch(() => this.lsSave(this.ls().filter((x) => x.id !== id))); },
+};
+
+// =====================================================================  GPX lesen / schreiben
+function parseGpx(text, fname) {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.querySelector("parsererror")) throw new Error("keine gültige GPX-Datei");
+  const out = [], wpts = [...doc.getElementsByTagName("wpt")].map((w) => [+w.getAttribute("lat"), +w.getAttribute("lon"), (w.getElementsByTagName("name")[0] || {}).textContent || "Wegpunkt"]);
+  const grab = (nodes) => nodes.filter((p) => p.hasAttribute("lat") && p.hasAttribute("lon")).map((p) => { const e = p.getElementsByTagName("ele")[0], v = e ? parseFloat(e.textContent) : NaN; return [parseFloat(p.getAttribute("lat")), parseFloat(p.getAttribute("lon")), isFinite(v) ? v : null]; }).filter((p) => isFinite(p[0]) && isFinite(p[1]));
+  for (const t of [...doc.getElementsByTagName("trk"), ...doc.getElementsByTagName("rte")]) {
+    const nm = t.getElementsByTagName("name")[0], pts = grab([...t.getElementsByTagName(t.tagName === "trk" ? "trkpt" : "rtept")]);
+    if (pts.length >= 2) out.push({ name: (nm && nm.parentNode === t && nm.textContent.trim()) || "", pts });
+  }
+  if (!out.length) throw new Error("kein Track in der Datei");
+  const base = (fname || "Track").replace(/\.gpx$/i, "");
+  return out.map((t, i) => ({ name: t.name || (out.length > 1 ? `${base} ${i + 1}` : base), pts: t.pts, wpts: i === 0 ? wpts : [] }));
+}
+function toGpx(name, pts) {
+  const e = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="T7 Simple" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${e(name)}</name><trkseg>\n` +
+    pts.map((p) => `<trkpt lat="${p[0].toFixed(7)}" lon="${p[1].toFixed(7)}">${p[2] != null ? `<ele>${p[2].toFixed(1)}</ele>` : ""}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ""}</trkpt>`).join("\n") + "\n</trkseg></trk>\n</gpx>\n";
+}
+
+// =====================================================================  Track vorbereiten
+// cum = Distanz je Punkt, prof = Höhenprofil [[d, h]], man = Kurven/Manöver aus der Geometrie
+function prepTrack(t) {
+  let pts = t.pts; if (pts.length > 40000) pts = pts.filter((_, i) => i % Math.ceil(pts.length / 40000) === 0 || i === pts.length - 1);
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+  const T = Object.assign({}, t, { pts, cum, L: cum[cum.length - 1] });
+  if (!T.prof && pts.filter((p) => p[2] != null).length > pts.length * .8) T.prof = profFromEle(T);
+  T.man = maneuvers(T);
+  if (T.prof) Object.assign(T, climbStats(T.prof));
+  return T;
+}
+function profFromEle(T) {
+  const step = Math.max(20, T.L / 500), raw = []; let j = 0;
+  for (let d = 0; d <= T.L; d += step) { while (j < T.cum.length - 2 && T.cum[j + 1] < d) j++; const a = T.pts[j], b = T.pts[j + 1], f = T.cum[j + 1] > T.cum[j] ? (d - T.cum[j]) / (T.cum[j + 1] - T.cum[j]) : 0;
+    const e = a[2] != null && b[2] != null ? a[2] + (b[2] - a[2]) * f : (a[2] != null ? a[2] : b[2]); if (e != null) raw.push([d, e]); }
+  return raw.map((p, i) => { const w = raw.slice(Math.max(0, i - 2), i + 3); return [p[0], w.reduce((s, q) => s + q[1], 0) / w.length]; });
+}
+function climbStats(prof, from = 0) {   // Höhenmeter ab Distanz „from“ (4-m-Schwelle gegen Rauschen)
+  let up = 0, dn = 0, ref = null, mn = 1e9, mx = -1e9;
+  for (const [d, e] of prof) { mn = Math.min(mn, e); mx = Math.max(mx, e); if (d < from) continue; if (ref == null) { ref = e; continue; } if (e - ref >= 4) { up += e - ref; ref = e; } else if (ref - e >= 4) { dn += ref - e; ref = e; } }
+  return { up: Math.round(up), dn: Math.round(dn), eMin: Math.round(mn), eMax: Math.round(mx) };
+}
+// Höhen nachladen, wenn die Datei keine hat (Valhalla-Höhendienst, gebündelt)
+async function fetchProf(T) {
+  const step = Math.max(25, T.L / 400), smp = []; let j = 0;
+  for (let d = 0; d <= T.L; d += step) { while (j < T.cum.length - 2 && T.cum[j + 1] < d) j++; const a = T.pts[j], b = T.pts[j + 1], f = T.cum[j + 1] > T.cum[j] ? (d - T.cum[j]) / (T.cum[j + 1] - T.cum[j]) : 0; smp.push([d, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+  const hs = [];
+  for (let k = 0; k < smp.length; k += 400) { const r = await fetch("https://valhalla1.openstreetmap.de/height", { method: "POST", body: JSON.stringify({ shape: smp.slice(k, k + 400).map((s) => ({ lat: s[1], lon: s[2] })), range: false }) }); if (!r.ok) throw new Error("Höhendienst " + r.status); hs.push(...((await r.json()).height || [])); }
+  return smp.map((s, i) => [s[0], hs[i]]).filter((p) => p[1] != null && p[1] > -100);
+}
+// Kurven aus der Linie: alle 10 m Richtung, Richtungsänderung über ±35 m, zusammengefasst pro Kurve
+const MAN_TXT = (deg) => { const a = Math.abs(deg), s = deg > 0 ? "rechts" : "links"; return a >= 150 ? `Kehre ${s}` : a >= 105 ? `scharf ${s}` : a >= 60 ? s.charAt(0).toUpperCase() + s.slice(1) : `leicht ${s}`; };
+function maneuvers(T) {
+  const P = [], step = 10; let j = 0;
+  for (let d = 0; d <= T.L; d += step) { while (j < T.cum.length - 2 && T.cum[j + 1] < d) j++; const a = T.pts[j], b = T.pts[j + 1], f = T.cum[j + 1] > T.cum[j] ? (d - T.cum[j]) / (T.cum[j + 1] - T.cum[j]) : 0; P.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, d]); }
+  // Kurve = zusammenhängender Abschnitt mit deutlicher Richtungsänderung in eine Richtung (Lücke > 60 m beendet ihn);
+  // Winkel = aufsummierte Richtungsänderung über den Abschnitt (Kehren erreichen so 150°+)
+  const W = 3, out = []; if (P.length < 2 * W + 2) return out;
+  const hd = []; for (let i = 0; i < P.length - 1; i++) hd.push(bearing(P[i], P[i + 1]));
+  let run = null;
+  for (let i = W; i < P.length - W; i++) {
+    const t = angDiff(bearing(P[i - W], P[i]), bearing(P[i], P[i + W]));
+    if (Math.abs(t) >= 28 && (!run || Math.sign(t) === run.sg)) { if (!run) run = { a: i, b: i, sg: Math.sign(t) }; else run.b = i; }
+    else if (run && (i - run.b > 6 || (Math.abs(t) >= 28 && Math.sign(t) !== run.sg))) { out.push(run); run = Math.abs(t) >= 28 ? { a: i, b: i, sg: Math.sign(t) } : null; }
+  }
+  if (run) out.push(run);
+  return out.map((r) => { let deg = 0; for (let k = Math.max(1, r.a - W); k <= Math.min(hd.length - 1, r.b + W); k++) deg += angDiff(hd[k - 1], hd[k]);
+    const mid = Math.round((r.a + r.b) / 2); return { d: Math.max(0, P[r.a][2] - 15), lat: P[mid][0], lon: P[mid][1], deg: Math.round(deg), txt: MAN_TXT(deg) }; }).filter((m) => Math.abs(m.deg) >= 30);
+}
+const _unused = () => {
+  return out.map((m) => ({ d: P[m.i][2], lat: P[m.i][0], lon: P[m.i][1], deg: Math.round(m.deg), txt: MAN_TXT(m.deg) }));
+}
+const manRelevant = (m) => SET.curves === "alle" ? Math.abs(m.deg) >= 32 : SET.curves === "scharf" ? Math.abs(m.deg) >= 105 : Math.abs(m.deg) >= 60;
+
+// =====================================================================  Karte (Kacheln, Drehung, Gesten)
+const TS = 256;
+const NT = (st, z, x, y) => `t7tiles://tiles/${st}/${z}/${x}/${y}.png`;
+const LAYERS = {
+  topo: { name: "Topo", max: 17, url: (z, x, y) => NATIVE ? NT("topo", z, x, y) : `https://${"abc"[(x + y) % 3]}.tile.opentopomap.org/${z}/${x}/${y}.png` },
+  osm: { name: "Straße", max: 19, url: (z, x, y) => NATIVE ? NT("osm", z, x, y) : `https://tile.openstreetmap.org/${z}/${x}/${y}.png` },
+  sat: { name: "Satellit", max: 19, url: (z, x, y) => NATIVE ? NT("sat", z, x, y) : `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+    over: (z, x, y) => NATIVE ? NT("lbl", z, x, y) : `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}` },
+};
+const wx = (lon, z) => (lon + 180) / 360 * TS * 2 ** z;
+const wy = (lat, z) => { const s = Math.sin(lat * R2); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * TS * 2 ** z; };
+const ilon = (x, z) => x / (TS * 2 ** z) * 360 - 180;
+const ilat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / (TS * 2 ** z); return Math.atan(Math.sinh(n)) / R2; };
+const V = { lat: 50.9256, lon: 7.9339, z: SET.z || 15, rot: 0, follow: true, dirty: true };
+const TILES = new Map(); let tileLoads = 0;
+function tile(url) {
+  let t = TILES.get(url); if (t) { t.used = performance.now(); return t; }
+  if (tileLoads >= 8) return { ok: false };   // nicht zu viele gleichzeitig (der Rest kommt beim nächsten Bild)
+  t = { img: new Image(), ok: false, used: performance.now() }; TILES.set(url, t);
+  tileLoads++; t.img.onload = () => { t.ok = true; tileLoads--; V.dirty = true; }; t.img.onerror = () => { tileLoads--; V.dirty = true; setTimeout(() => TILES.delete(url), 15000); }; t.img.src = url;
+  if (TILES.size > 220) { const old = [...TILES.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, 60); for (const [k] of old) TILES.delete(k); }
+  return t;
+}
+// Ankerpunkt der Karte: beim Folgen sitzt die eigene Position weiter unten (mehr Blick nach vorn)
+function anchor(w, h) { return V.follow && NAV.on ? [w / 2, h * (h > w ? .7 : .66)] : [w / 2, h / 2]; }
+function drawMap() {
+  const c = $("c"), dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#dfe3e6"; g.fillRect(0, 0, w, h);
+  const L = LAYERS[SET.layer] || LAYERS.topo, zi = Math.min(L.max, Math.floor(V.z)), s = 2 ** (V.z - zi), CX = wx(V.lon, zi), CY = wy(V.lat, zi), [ax, ay] = anchor(w, h);
+  g.save(); g.translate(ax, ay); g.rotate(V.rot); g.scale(s, s);
+  const Rr = Math.hypot(w, h) / s, n = 2 ** zi;
+  // sichtbarer Bereich: die vier Bildschirmecken in Kachelkoordinaten (berücksichtigt Drehung), Kacheln von der Mitte nach außen
+  const cr = Math.cos(-V.rot), sr = Math.sin(-V.rot), corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => { const dx = (x - ax) / s, dy = (y - ay) / s; return [CX + dx * cr - dy * sr, CY + dx * sr + dy * cr]; });
+  const tx0 = Math.floor(Math.min(...corners.map((c) => c[0])) / TS), tx1 = Math.floor(Math.max(...corners.map((c) => c[0])) / TS), ty0 = Math.floor(Math.min(...corners.map((c) => c[1])) / TS), ty1 = Math.floor(Math.max(...corners.map((c) => c[1])) / TS);
+  const order = []; for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) order.push([tx, ty, Math.hypot((tx + .5) * TS - CX, (ty + .5) * TS - CY)]); order.sort((a, b) => a[2] - b[2]);
+  const drawLayer = (fn) => { for (const [tx, ty] of order) { if (ty < 0 || ty >= n) continue;
+    { const xx = ((tx % n) + n) % n, t = tile(fn(zi, xx, ty));
+      if (t.ok) g.drawImage(t.img, tx * TS - CX, ty * TS - CY, TS + .5, TS + .5);
+      else for (let up = 1; up <= 4 && zi - up >= 0; up++) { const f = 2 ** up, p = TILES.get(fn(zi - up, Math.floor(xx / f), Math.floor(ty / f))); if (p && p.ok) { const sz = TS / f; g.drawImage(p.img, (xx % f) * sz, (ty % f) * sz, sz, sz, tx * TS - CX, ty * TS - CY, TS + .5, TS + .5); break; } } } } };
+  drawLayer(L.url); if (L.over) drawLayer(L.over);
+  const P = (p) => [wx(p[1], zi) - CX, wy(p[0], zi) - CY];
+  g.lineJoin = "round"; g.lineCap = "round";
+  if (TR) {   // Track: gefahren grau, voraus blau mit weißem Rand
+    const split = NAV.on ? NAV.seg + 1 : 0;
+    const minD = 2 / s, line = (a, b, col, wd) => { if (b - a < 1) return; g.beginPath(); let lx = 1e9, ly = 1e9;
+      for (let i = a; i <= b; i++) { const [x, y] = P(TR.pts[i]); if (i === a) g.moveTo(x, y); else if (i === b || Math.abs(x - lx) + Math.abs(y - ly) > minD) g.lineTo(x, y); else continue; lx = x; ly = y; } g.strokeStyle = col; g.lineWidth = wd / s; g.stroke(); };
+    if (split > 0) { line(0, Math.min(split, TR.pts.length - 1), "rgba(255,255,255,.8)", 9); line(0, Math.min(split, TR.pts.length - 1), "#6b7480", 5.5); }
+    line(Math.max(0, split - 1), TR.pts.length - 1, "#fff", 11); line(Math.max(0, split - 1), TR.pts.length - 1, "#1474ff", 6.5);
+    // Richtungspfeile alle ~400 m (zeigen die Fahrtrichtung des Tracks)
+    const every = 140 * 156543 * Math.cos(V.lat * R2) / 2 ** V.z; g.fillStyle = "#fff";   // ein Pfeil alle ~140 Bildpunkte
+    for (let d = (NAV.on ? NAV.along : 0) + 100, j = 0; d < TR.L; d += every) { while (j < TR.cum.length - 2 && TR.cum[j + 1] < d) j++; const [x1, y1] = P(TR.pts[j]), [x2, y2] = P(TR.pts[j + 1]); if (Math.abs(x1) > Rr || Math.abs(y1) > Rr) continue;
+      const a = Math.atan2(y2 - y1, x2 - x1); g.save(); g.translate(x1, y1); g.rotate(a); g.scale(1 / s, 1 / s); g.beginPath(); g.moveTo(5, 0); g.lineTo(-3, -4); g.lineTo(-3, 4); g.closePath(); g.fill(); g.restore(); }
+    // Ziel, nächstes Manöver, Wegpunkte
+    const fin = P(TR.pts[TR.pts.length - 1]); g.save(); g.translate(fin[0], fin[1]); g.rotate(-V.rot); g.scale(1 / s, 1 / s); g.fillStyle = "#111"; g.fillRect(-9, -9, 18, 18); g.fillStyle = "#fff"; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if ((a + b) % 2 === 0) g.fillRect(-9 + a * 6, -9 + b * 6, 6, 6); g.restore();
+    for (const wp of TR.wpts || []) { const [x, y] = P(wp); g.save(); g.translate(x, y); g.rotate(-V.rot); g.scale(1 / s, 1 / s); g.fillStyle = "#7b3fe4"; g.beginPath(); g.arc(0, 0, 8, 0, 7); g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); g.restore(); }
+    if (NAV.on && NAV.next) { const [x, y] = P([NAV.next.lat, NAV.next.lon]); g.save(); g.translate(x, y); g.scale(1 / s, 1 / s); g.beginPath(); g.arc(0, 0, 9, 0, 7); g.fillStyle = "#ff7d0f"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); g.restore(); }
+  }
+  if (APP_LINE) { g.beginPath(); APP_LINE.forEach((p, i) => { const [x, y] = P(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.setLineDash([10 / s, 8 / s]); g.strokeStyle = "#7b3fe4"; g.lineWidth = 6 / s; g.stroke(); g.setLineDash([]); }
+  if (POS) {   // eigene Position: Pfeil in Fahrtrichtung (ohne Richtung: Punkt)
+    const [x, y] = P([POS.lat, POS.lon]); g.save(); g.translate(x, y); g.scale(1 / s, 1 / s);
+    if (POS.acc > 25) { g.beginPath(); g.arc(0, 0, Math.min(200, POS.acc / (156543 * Math.cos(POS.lat * R2) / 2 ** V.z)), 0, 7); g.fillStyle = "rgba(20,116,255,.12)"; g.fill(); }
+    if (POS.hdg != null) { g.rotate(POS.hdg * R2); g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 14); g.lineTo(0, 7); g.lineTo(-14, 14); g.closePath(); g.fillStyle = "#1474ff"; g.fill(); g.lineWidth = 3.5; g.strokeStyle = "#fff"; g.stroke(); }
+    else { g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fillStyle = "#1474ff"; g.fill(); g.lineWidth = 3.5; g.strokeStyle = "#fff"; g.stroke(); }
+    g.restore();
+  }
+  g.restore();
+  // Nordpfeil-Knopf zeigt die Drehung
+  $("bRot").style.transform = `rotate(${V.rot}rad)`; $("bRot").textContent = SET.northUp ? "N" : "▲";
+  g.font = "600 10px -apple-system, sans-serif"; g.fillStyle = "rgba(0,0,0,.55)"; g.textAlign = "right"; g.fillText(SET.layer === "sat" ? "© Esri" : SET.layer === "topo" ? "© OpenStreetMap, OpenTopoMap" : "© OpenStreetMap", w - 6, h - 5);
+}
+// Bildschirm ↔ Welt (für Verschieben/Zoomen mit den Fingern)
+function screenToLL(x, y) { const c = $("c"), w = c.clientWidth, h = c.clientHeight, [ax, ay] = anchor(w, h), zi = Math.floor(V.z), s = 2 ** (V.z - zi);
+  const dx = (x - ax) / s, dy = (y - ay) / s, cr = Math.cos(-V.rot), sr = Math.sin(-V.rot), rx = dx * cr - dy * sr, ry = dx * sr + dy * cr;
+  return [ilat(wy(V.lat, zi) + ry, zi), ilon(wx(V.lon, zi) + rx, zi)]; }
+function zoomBy(d) { const L = LAYERS[SET.layer]; V.z = Math.max(4, Math.min(L.max + 1.5, V.z + d)); SET.z = V.z; V.dirty = true; V.manualZ = performance.now(); }
+{
+  const m = $("map"), pts = new Map(); let pan = null, pinch = null, lastTap = 0;
+  const xy = (e) => { const r = m.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  m.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; m.setPointerCapture(e.pointerId); const [ex, ey] = xy(e); pts.set(e.pointerId, [ex, ey]); V.touchT = performance.now();
+    if (pts.size === 1) { pan = { x: ex, y: ey, ll: null, moved: false }; const now = performance.now(); if (now - lastTap < 300) { zoomBy(1); pan = null; } lastTap = now; }
+    else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: V.z }; pan = null; } });
+  m.addEventListener("pointermove", (e) => { if (!pts.has(e.pointerId)) return; const [ex, ey] = xy(e); pts.set(e.pointerId, [ex, ey]); V.touchT = performance.now();
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; V.z = Math.max(4, Math.min(LAYERS[SET.layer].max + 1.5, pinch.z + Math.log2(Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d))); V.manualZ = performance.now(); V.dirty = true; return; }
+    if (pan) { if (!pan.moved && Math.hypot(ex - pan.x, ey - pan.y) < 8) return;
+      if (!pan.moved) { pan.moved = true; setFollow(false); pan.ll = screenToLL(pan.x, pan.y); }   // erst nach dem Umschalten (Ankerpunkt wechselt) merken
+      const now = screenToLL(ex, ey); V.lat += pan.ll[0] - now[0]; V.lon += pan.ll[1] - now[1]; V.dirty = true; } });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { pan = null; SET.z = V.z; saveSet(); } };
+  m.addEventListener("pointerup", up); m.addEventListener("pointercancel", up);
+  m.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? .5 : -.5); }, { passive: false });
+}
+function setFollow(on) { if (!on && V.follow) { const c = $("c"), w = c.clientWidth, h = c.clientHeight, [ax, ay] = anchor(w, h); const ll = screenToLL(ax, ay); V.follow = false; V.lat = ll[0]; V.lon = ll[1]; }   // Kartenmitte = bisheriger Ankerpunkt (kein Sprung)
+  V.follow = on; $("bCtr").classList.toggle("on", on); V.dirty = true; if (on && POS) { V.lat = POS.lat; V.lon = POS.lon; } }
+function fitTrack(T) { let a = 90, b = -90, c = 180, d = -180; for (const p of T.pts) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]); }
+  const el = $("c"), w = el.clientWidth || 800, h = el.clientHeight || 600, hh = h * .5; let z = 17; while (z > 4 && (wx(d, z) - wx(c, z) > w * .8 || wy(a, z) - wy(b, z) > hh * .85)) z -= .25;   // obere Hälfte (unten liegt das Auswahlfenster)
+  V.follow = false; V.z = z; V.rot = 0; V.lon = (c + d) / 2; const zi = Math.floor(z), sc = 2 ** (z - zi); V.lat = ilat(wy((a + b) / 2, zi) + (h * .25) / sc, zi); setFollow(false); }
+
+// =====================================================================  GPS
+let POS = null; const SPD = [];   // SPD: Geschwindigkeiten der letzten Minuten (für die Ankunftszeit)
+function onPos(p) {   // p: {lat, lon, acc, spd (m/s) | null, hdg | null, alt | null, t}
+  if (SIM.on && !p.sim) return;
+  const prev = POS, ok = (v) => v != null && isFinite(v) && v >= 0;
+  if (!ok(p.spd)) p.spd = null; if (!ok(p.hdg)) p.hdg = null;   // iOS meldet ungültige Werte als −1
+  if (p.spd == null && prev) { const dt = (p.t - prev.t) / 1000; if (dt > 0 && dt < 10) p.spd = dist([prev.lat, prev.lon], [p.lat, p.lon]) / dt; }
+  if (p.hdg == null && prev && dist([prev.lat, prev.lon], [p.lat, p.lon]) > 4 && (p.spd == null || p.spd >= 1.2)) p.hdg = bearing([prev.lat, prev.lon], [p.lat, p.lon]);
+  else if ((p.spd == null || p.spd < 1.2) && prev && prev.hdg != null) p.hdg = prev.hdg;   // im Stand Richtung halten
+  POS = p; if (p.spd != null && p.spd > 2 && (!SPD.length || p.t - SPD[SPD.length - 1][0] > 2000)) { SPD.push([p.t, p.spd]); while (SPD.length && p.t - SPD[0][0] > 15 * 60000) SPD.shift(); }
+  if (REC.on && (!REC.pts.length || dist(REC.pts[REC.pts.length - 1], [p.lat, p.lon]) > 3)) REC.pts.push([p.lat, p.lon, p.alt, p.t]);
+  navUpdate(); V.dirty = true;
+}
+if (NATIVE) window.simpleLocs = (batch) => { for (const l of batch) onPos({ lat: l.latitude, lon: l.longitude, acc: l.accuracy, spd: l.speed != null ? l.speed : null, hdg: l.heading != null ? l.heading : null, alt: l.altitude != null ? l.altitude : null, t: l.t || Date.now() }); };
+else if (navigator.geolocation) navigator.geolocation.watchPosition((g) => onPos({ lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, spd: g.coords.speed, hdg: g.coords.heading != null && !isNaN(g.coords.heading) ? g.coords.heading : null, alt: g.coords.altitude, t: g.timestamp }),
+  (e) => { if (e.code === 1) toast("Standort nicht erlaubt – in den Einstellungen freigeben", 5000); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+
+// =====================================================================  Sprache
+let lastSay = "", primed = false;
+function primeSpeech() { if (primed || NATIVE) return; primed = true; try { speechSynthesis.speak(new SpeechSynthesisUtterance(" ")); } catch (e) {} }   // Safari: erste Ansage muss aus einem Tippen kommen
+document.addEventListener("pointerdown", primeSpeech, { once: true, capture: true });
+function say(t, prio = 1) { if (!SET.voice || !t) return; lastSay = t;
+  if (NATIVE && post({ cmd: "speak", text: t, prio })) return;
+  try { const u = new SpeechSynthesisUtterance(t); u.lang = "de-DE"; u.rate = 1.05;
+    if (prio >= 3 && speechSynthesis.speaking) { speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 80); } else speechSynthesis.speak(u); } catch (e) {} }
+const sayDist = (m) => m >= 950 ? `${de(Math.round(m / 100) / 10, 1)} Kilometern` : `${Math.max(50, Math.round(m / 50) * 50)} Metern`;
+
+// =====================================================================  Navigation entlang des Tracks
+let TR = null, APP_LINE = null;
+const NAV = { on: false, seg: 0, along: 0, off: 0, offSince: 0, offSaid: false, next: null, said: new Set(), finished: false, startT: 0 };
+// Position auf den Track legen: zuerst nahe der bisherigen Stelle (Schleifen/Überlappungen!), sonst global
+function matchTrack(p) {
+  const P = TR.pts, kx = Math.cos(p[0] * R2) * 111320, ky = 110540;
+  const proj = (i) => { const a = P[i], b = P[i + 1], ax = (a[1] - p[1]) * kx, ay = (a[0] - p[0]) * ky, bx = (b[1] - p[1]) * kx, by = (b[0] - p[0]) * ky, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0; return [Math.hypot(ax + dx * t, ay + dy * t), t]; };
+  let best = -1, bd = 1e12, bt = 0;
+  const scan = (a, b) => { for (let i = Math.max(0, a); i < Math.min(P.length - 1, b); i++) { const [d, t] = proj(i); if (d < bd) { bd = d; best = i; bt = t; } } };
+  // Fenster: bis ~300 m zurück, bis ~3 km voraus
+  let a = NAV.seg, b = NAV.seg; while (a > 0 && TR.cum[NAV.seg] - TR.cum[a] < 300) a--; while (b < P.length - 1 && TR.cum[b] - TR.cum[NAV.seg] < 3000) b++;
+  scan(a, b + 1);
+  if (bd > 120 || !NAV.onTrack) {
+    // global suchen; bei mehreren fast gleich nahen Stellen (Rundkurs: Start = Ziel, Hin- und Rückweg) beim Start die früheste,
+    // unterwegs die nächste zur bisherigen Position nehmen
+    const keep = [best, bd, bt], all = []; let dmin = 1e12;
+    for (let i = 0; i < P.length - 1; i++) { const [d, t] = proj(i); all.push([i, d, t]); if (d < dmin) dmin = d; }
+    const near = all.filter((c) => c[1] <= dmin + 25);
+    const pick = !NAV.onTrack ? near[0] : near.reduce((m, c) => Math.abs(TR.cum[c[0]] - NAV.along) < Math.abs(TR.cum[m[0]] - NAV.along) ? c : m, near[0]);
+    [best, bd, bt] = pick; if (NAV.started && keep[1] < bd * 2 + 60) [best, bd, bt] = keep;
+  }
+  const along = TR.cum[best] + (TR.cum[best + 1] - TR.cum[best]) * bt;
+  if (!NAV.started) NAV.startAlong = along;
+  if (NAV.started && NAV.off < 60 && bd < 60 && along > NAV.along && along - NAV.along < 400) NAV.driven += along - NAV.along;   // tatsächlich gefahrene Track-Meter
+  if (!NAV.onTrack && bd < 60) { NAV.onTrack = true; NAV.startAlong = along; }   // erst ab dem ersten Kontakt mit dem Track zählt der Fortschritt
+  const A = P[best], B = P[best + 1]; NAV.px = [A[0] + (B[0] - A[0]) * bt, A[1] + (B[1] - A[1]) * bt];
+  NAV.started = true; NAV.seg = best; NAV.off = bd; NAV.along = along;
+}
+function navUpdate() {
+  if (!NAV.on || !TR || !POS) { if (V.follow && POS) { V.lat = POS.lat; V.lon = POS.lon; } paintSide(); return; }
+  matchTrack([POS.lat, POS.lon]);
+  const spd = POS.spd || 0, now = Date.now();
+  // abseits?
+  NAV.lim = Math.max(60, (POS.acc || 0) * 1.5);
+  if (NAV.off > NAV.lim) { if (!NAV.offSince) NAV.offSince = now; if (!NAV.offSaid && now - NAV.offSince > 6000) { NAV.offSaid = true; say(`Abseits vom Track, ${sayDist(NAV.off)}`, 2); } }
+  else if (NAV.off < NAV.lim * .6) { if (NAV.offSaid) say("Zurück auf dem Track", 1); NAV.offSince = 0; NAV.offSaid = false; }
+  // nächstes Manöver und Ansagen (Vorwarnung ~18 s vorher, „jetzt“ ~4 s vorher)
+  NAV.next = TR.man.find((m) => m.d > NAV.along + 8 && manRelevant(m)) || null;
+  if (NAV.next && NAV.off < 60) { const m = NAV.next, dd = m.d - NAV.along, k = m.d.toFixed(0);
+    if (dd < Math.max(350, spd * 18) && dd > 150 && !NAV.said.has("a" + k)) { NAV.said.add("a" + k); say(`In ${sayDist(dd)} ${m.txt}`, 3); }
+    if (dd < Math.max(45, spd * 4) && !NAV.said.has("n" + k)) { NAV.said.add("n" + k); NAV.said.add("a" + k); say(`Jetzt ${m.txt}`, 3); } }
+  if (!NAV.finished && TR.L - NAV.along < 40 && NAV.off < 60 && NAV.driven > .5 * (TR.L - NAV.startAlong)) { NAV.finished = true; say("Ziel erreicht", 3); toast("🏁 Ziel erreicht", 5000); }
+  // Kartenführung: folgen, Fahrtrichtung oben, Zoom nach Tempo (außer kurz nach Handzoom)
+  if (V.follow) { V.lat = POS.lat; V.lon = POS.lon;
+    if (!SET.northUp && POS.hdg != null && spd > 1.5) { const target = -POS.hdg * R2; let d = target - V.rot; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; V.rot += d * .35; V.rot = Math.atan2(Math.sin(V.rot), Math.cos(V.rot)); }
+    if (!V.manualZ || performance.now() - V.manualZ > 20000) { const kmh = spd * 3.6, zt = kmh > 90 ? 13.6 : kmh > 60 ? 14.4 : kmh > 35 ? 15.2 : 16; V.z += (Math.min(zt, LAYERS[SET.layer].max + 1) - V.z) * .15; } }
+  if (SET.northUp) V.rot = 0;
+  paintSide();
+}
+// Infospalte: Manöver, Tempo, Rest, Ankunft, Höhe
+const ICO = { straight: '<path d="M50 88V20M30 40l20-22 20 22" />', fin: '<path d="M30 90V14h46l-8 16 8 16H30" />', off: '<path d="M50 88V24M30 44l20-22 20 22" />' };
+function manIcon(deg) {   // Pfeil, der um die Kurve biegt (Winkel in Grad, + = rechts)
+  const a = Math.max(-170, Math.min(170, deg)) * R2, ex = 50 + Math.sin(a) * 34, ey = 46 - Math.cos(a) * 34, hx = Math.sin(a), hy = -Math.cos(a), px = -hy, py = hx;
+  return `<path d="M50 90V52Q50 46 ${50 + Math.sin(a) * 6} ${46 - Math.cos(a) * 6}L${ex} ${ey}" /><path d="M${ex - hx * 2 + px * 13 - hx * 12} ${ey - hy * 2 + py * 13 - hy * 12}L${ex + hx * 4} ${ey + hy * 4}L${ex - hx * 2 - px * 13 - hx * 12} ${ey - hy * 2 - py * 13 - hy * 12}" />`;
+}
+function setIcon(inner, col = "#fff") { $("manIco").innerHTML = `<g fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`; }
+const fmtD = (m) => m >= 10000 ? [de(m / 1000, 0), "km"] : m >= 1000 ? [de(m / 1000, 1), "km"] : [String(Math.max(0, Math.round(m / 10) * 10)), "m"];
+let sideT = 0;
+function paintSide(force) {
+  const now = performance.now(); if (!force && now - sideT < 250) return; sideT = now;
+  const spd = POS && POS.spd != null ? POS.spd * 3.6 : null; $("sSpd").textContent = spd != null ? de(spd) : "–"; $("spdV").textContent = spd != null ? de(spd) : "–";
+  const man = $("man");
+  if (!TR) { man.className = "man idle"; setIcon(ICO.straight, "#8c96a3"); $("manD").textContent = "GPX laden"; $("manL").textContent = "☰ Bibliothek → Track wählen"; $("manN").textContent = POS ? `GPS ±${Math.round(POS.acc)} m` : "warte auf GPS …";
+    $("sRem").textContent = "–"; $("sEta").textContent = "–"; $("sEtaU").textContent = ""; $("sEle").textContent = POS && POS.alt != null ? de(POS.alt) : "–"; $("sEleU").textContent = "m"; drawProf(); return; }
+  const along = NAV.on ? NAV.along : 0, rem = Math.max(0, TR.L - along);
+  const [rv, ru] = fmtD(rem); $("sRem").textContent = rv; $("sRem").nextElementSibling.textContent = ru;
+  const vAvg = SPD.length > 5 ? SPD.reduce((a, s) => a + s[1], 0) / SPD.length : 40 / 3.6, secs = rem / Math.max(3, vAvg);
+  const mins = Math.round(secs / 60), dur = mins >= 60 ? `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, "0")}` : String(mins);
+  $("sEta").previousElementSibling.textContent = NAV.on ? "Ankunft" : "Fahrzeit ca.";
+  if (NAV.on) { $("sEta").textContent = new Date(Date.now() + secs * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); $("sEtaU").textContent = mins >= 60 ? dur + " h" : dur + " min"; }
+  else { $("sEta").textContent = dur; $("sEtaU").textContent = mins >= 60 ? "h" : "min"; }
+  if (TR.prof) { const left = climbStats(TR.prof, along); $("sEle").textContent = "↑" + de(left.up); $("sEleU").textContent = "m noch"; } else { $("sEle").textContent = POS && POS.alt != null ? de(POS.alt) : "–"; $("sEleU").textContent = "m"; }
+  if (!NAV.on) { man.className = "man idle"; setIcon(ICO.straight, "#8c96a3"); $("manD").innerHTML = `${de(TR.L / 1000, 1)}<small>km</small>`; $("manL").textContent = TR.name; $("manN").textContent = TR.up != null ? `↑ ${de(TR.up)} m · ↓ ${de(TR.dn)} m · ▶ Start drücken` : "▶ Start drücken"; drawProf(); return; }
+  if (NAV.finished) { man.className = "man fin"; setIcon(ICO.fin); $("manD").textContent = "Ziel"; $("manL").textContent = "🏁 erreicht"; $("manN").textContent = TR.name; }
+  else if (NAV.off > (NAV.lim || 60)) {   // abseits: Pfeil zum nächsten Punkt auf dem Track
+    const tp = NAV.px || TR.pts[Math.min(TR.pts.length - 1, NAV.seg + 1)], br = bearing([POS.lat, POS.lon], tp), rel = POS.hdg != null && !SET.northUp ? angDiff(POS.hdg, br) : br;
+    man.className = "man off"; setIcon(`<g transform="rotate(${rel} 50 50)">${ICO.off}</g>`); const [v, u] = fmtD(NAV.off); $("manD").innerHTML = `${v}<small>${u}</small>`; $("manL").textContent = "abseits vom Track"; $("manN").textContent = "Pfeil zeigt zurück zum Track";
+  } else if (NAV.next) { const m = NAV.next, [v, u] = fmtD(m.d - NAV.along); man.className = "man"; setIcon(manIcon(m.deg)); $("manD").innerHTML = `${v}<small>${u}</small>`; $("manL").textContent = m.txt;
+    const nn = TR.man.find((q) => q.d > m.d + 8 && manRelevant(q)); $("manN").textContent = nn ? `danach ${nn.txt} nach ${fmtD(nn.d - m.d).join(" ")}` : `danach Ziel nach ${fmtD(TR.L - m.d).join(" ")}`;
+  } else { const [v, u] = fmtD(rem); man.className = "man"; setIcon(ICO.straight); $("manD").innerHTML = `${v}<small>${u}</small>`; $("manL").textContent = "dem Track folgen"; $("manN").textContent = "bis zum Ziel"; }
+  drawProf();
+}
+// Höhenprofil mit Position
+function drawProf() {
+  const c = $("pc"); if (!c || !c.clientWidth) return; const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  g.fillStyle = "#8c96a3"; g.font = "600 12px -apple-system, sans-serif";
+  if (!TR || !TR.prof || TR.prof.length < 2) { g.fillText(TR ? (TR.profLoading ? "Höhenprofil wird geladen …" : "kein Höhenprofil") : "Höhenprofil", 8, h / 2 + 4); return; }
+  const P = TR.prof, L = TR.L || 1, lo = TR.eMin - 5, hi = Math.max(TR.eMax + 5, lo + 30), X = (d) => d / L * w, Y = (e) => h - 4 - (e - lo) / (hi - lo) * (h - 18), along = NAV.on ? NAV.along : 0;
+  g.beginPath(); g.moveTo(0, h); P.forEach((p) => g.lineTo(X(p[0]), Y(p[1]))); g.lineTo(w, h); g.closePath();
+  const gr = g.createLinearGradient(0, 0, w, 0), f = Math.min(1, along / L); gr.addColorStop(0, "#3a4350"); gr.addColorStop(f, "#3a4350"); gr.addColorStop(Math.min(1, f + .0001), "#1474ff"); gr.addColorStop(1, "#1474ff"); g.fillStyle = gr; g.fill();
+  if (NAV.on) { const x = X(along); g.strokeStyle = "#ff7d0f"; g.lineWidth = 3; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  g.fillStyle = "#c9d1da"; g.fillText(`${de(TR.eMax)} m`, 6, 12); g.textAlign = "right"; g.fillText(`${de(L / 1000, 1)} km`, w - 6, 12); g.textAlign = "left";
+}
+
+// =====================================================================  Probefahrt (ohne GPS testen)
+const SIM = { on: false, d: 0, kmh: 45, t: 0 };
+function simStep() {
+  if (!SIM.on || !TR) return; const now = performance.now(); if (now - SIM.t < 200) return; const dt = Math.min(1, (now - SIM.t) / 1000); SIM.t = now;
+  SIM.d = Math.min(TR.L, SIM.d + SIM.kmh / 3.6 * dt); let j = 0; while (j < TR.cum.length - 2 && TR.cum[j + 1] < SIM.d) j++;
+  const a = TR.pts[j], b = TR.pts[j + 1], f = TR.cum[j + 1] > TR.cum[j] ? (SIM.d - TR.cum[j]) / (TR.cum[j + 1] - TR.cum[j]) : 0;
+  onPos({ lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f, acc: 5, spd: SIM.kmh / 3.6, hdg: bearing(a, b), alt: null, t: Date.now(), sim: true });
+  if (SIM.d >= TR.L) { SIM.on = false; toast("Probefahrt zu Ende"); }
+}
+function simToggle() { if (!TR) return toast("Erst einen Track wählen"); SIM.on = !SIM.on; SIM.t = performance.now(); if (SIM.on) { const was = NAV.on; if (!was) navStart(); SIM.d = was ? NAV.along || 0 : 0; NAV.onTrack = false; setFollow(true); toast(`Probefahrt mit ${SIM.kmh} km/h – Tempo im Menü ändern`); } else toast("Probefahrt aus"); }
+
+// =====================================================================  Aufzeichnung
+const REC = { on: false, pts: [] };
+function recToggle() { REC.on = !REC.on; if (REC.on) { REC.pts = []; toast("Aufzeichnung läuft"); } else { if (REC.pts.length < 2) { toast("Aufzeichnung verworfen (zu kurz)"); return; } const nm = "Fahrt " + new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }).replace(/[/:]/g, "-");
+  saveTrack({ name: nm, pts: REC.pts.map((p) => [p[0], p[1], p[2]]) }).then(() => toast("Fahrt in der Bibliothek gespeichert – teilen über ☰ → Fahrt → ⇪", 4000)); } badge(); }
+function shareGpx(name, xml) {
+  if (NATIVE && post({ cmd: "share", name: name + ".gpx", data: xml })) return;
+  let f = new File([xml], name + ".gpx", { type: "application/gpx+xml" });
+  if (navigator.canShare && !navigator.canShare({ files: [f] })) f = new File([xml], name + ".gpx", { type: "text/plain" });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: name }).catch((e) => { if (e.name !== "AbortError") toast("Teilen nicht möglich"); });
+  else { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = name + ".gpx"; a.click(); setTimeout(() => URL.revokeObjectURL(u), 10000); }
+}
+
+// =====================================================================  Navigation starten / beenden, Anfahrt
+let wake = null, wakeP = null;
+async function keepAwake(on) { if (NATIVE) { post({ cmd: "awake", on }); return; }
+  try { if (on) { if (!navigator.wakeLock || wake || wakeP) return; wakeP = navigator.wakeLock.request("screen"); wake = await wakeP; wakeP = null; wake.addEventListener("release", () => wake = null); if (!NAV.on) { wake.release(); wake = null; } }
+    else { if (wakeP) { const w = await wakeP.catch(() => null); if (w) w.release(); } if (wake) { wake.release(); wake = null; } } } catch (e) { wakeP = null; } }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && NAV.on) keepAwake(true); });
+function navStart() {
+  if (!TR) return; Object.assign(NAV, { on: true, seg: 0, along: 0, off: 0, offSince: 0, offSaid: false, next: null, said: new Set(), finished: false, started: false, onTrack: false, startT: Date.now(), driven: 0, startAlong: 0 });
+  if (POS) matchTrack([POS.lat, POS.lon]);
+  setFollow(true); V.manualZ = 0; keepAwake(true); $("bGo").textContent = "■ Stopp"; $("bGo").className = "red";
+  post({ cmd: "nav", on: true }); postMan();
+  if (POS && NAV.off > 300) { toast(`Du bist ${fmtD(NAV.off).join(" ")} vom Track entfernt – ⋯ → „Anfahrt zum Track“`, 5000); }
+  say(`Navigation gestartet. ${de(TR.L / 1000, 1).replace(",", " Komma ")} Kilometer.`, 1); paintSide(true);
+}
+function postMan() { if (TR) post({ cmd: "man", items: TR.man.filter(manRelevant).map((m) => ({ lat: m.lat, lon: m.lon, alert: `Gleich ${m.txt}`, now: `Jetzt ${m.txt}` })) }); }
+function navStop() { NAV.on = false; SIM.on = false; APP_LINE = null; if (TR && TR.base) TR = TR.base; keepAwake(false); post({ cmd: "nav", on: false }); $("bGo").textContent = "▶ Start"; $("bGo").className = "go"; V.rot = 0; paintSide(true); V.dirty = true; }
+// Anfahrt: Route (Valhalla, Motorrad) von der Position zum nächsten sinnvollen Trackpunkt, davor gehängt
+async function approach() {
+  if (!TR || !POS) return toast(POS ? "Erst einen Track wählen" : "Noch kein GPS");
+  const base = TR.base || TR; let best = 0, bd = 1e12;   // Einstieg: nächster Punkt; im letzten Viertel lieber den Anfang nehmen
+  for (let i = 0; i < base.pts.length; i++) { const d = dist([POS.lat, POS.lon], base.pts[i]); if (d < bd) { bd = d; best = i; } }
+  if (base.cum[best] > base.L * .75) { const d0 = dist([POS.lat, POS.lon], base.pts[0]); if (d0 < bd * 3) { best = 0; bd = d0; } }
+  if (bd < 150) return toast("Du bist schon am Track");
+  toast("Berechne Anfahrt …", 8000);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
+  try { const r = await fetch("https://valhalla1.openstreetmap.de/route", { method: "POST", signal: ac.signal, body: JSON.stringify({ locations: [{ lat: POS.lat, lon: POS.lon }, { lat: TR.pts[best][0], lon: TR.pts[best][1] }], costing: "motorcycle", directions_options: { language: "de-DE" } }) });
+    const j = await r.json(); if (!j.trip) throw new Error(j.error || "keine Route");
+    const line = j.trip.legs.flatMap((l) => dec6(l.shape)); APP_LINE = line;
+    const T = prepTrack({ id: base.id, name: base.name, wpts: base.wpts, pts: line.map((p) => [p[0], p[1], null]).concat(base.pts.slice(best)) });
+    if (base.prof) { T.prof = profShift(base.prof, base.cum[best], T.L - (base.L - base.cum[best])); Object.assign(T, climbStats(T.prof)); }
+    T.base = base; TR = T; navStart(); toast(`Anfahrt ${fmtD(line.reduce((a, p, i) => i ? a + dist(line[i - 1], p) : 0, 0)).join(" ")} – danach auf dem Track`, 4000);
+  } catch (e) { toast("Anfahrt nicht möglich: " + (e.name === "AbortError" ? "keine Antwort (Netz?)" : e.message), 4000); } finally { clearTimeout(to); }
+}
+function profShift(prof, cut, offset) { return prof.filter((p) => p[0] >= cut).map((p) => [p[0] - cut + offset, p[1]]); }
+function dec6(s) { const out = []; let i = 0, la = 0, lo = 0; while (i < s.length) { for (const k of [0, 1]) { let sh = 0, r = 0, b; do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); const d = r & 1 ? ~(r >> 1) : r >> 1; if (k) lo += d; else la += d; } out.push([la / 1e6, lo / 1e6]); } return out; }
+
+// =====================================================================  Bibliothek
+async function saveTrack(t) {
+  const T = prepTrack(Object.assign({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), added: Date.now(), wpts: [] }, t));
+  const rec = { id: T.id, name: T.name, added: T.added, km: T.L / 1000, up: T.up, dn: T.dn, pts: T.pts, wpts: T.wpts, prof: T.prof || null };
+  await DB.put(rec);
+  if (!rec.prof) fetchProf(T).then(async (prof) => { if (prof.length < 3) throw 0; const cur = await DB.get(rec.id); if (!cur) return;
+      if (Math.abs((cur.pts[0] || [])[0] - T.pts[0][0]) > 1e-9) return;   // inzwischen umgekehrt → beim nächsten Öffnen neu
+      cur.prof = prof; Object.assign(cur, climbStats(prof)); await DB.put(cur);
+      if (TR && TR.id === rec.id && !TR.base) { TR.prof = prof; Object.assign(TR, climbStats(prof)); TR.profLoading = false; } renderLib(); paintSide(true); })
+    .catch(() => { if (TR && TR.id === rec.id) { TR.profLoading = false; paintSide(true); } });
+  return rec;
+}
+async function importFiles(files) {
+  let n = 0;
+  for (const f of files) { try { const tracks = parseGpx(await f.text(), f.name); for (const t of tracks) { await saveTrack(t); n++; } } catch (e) { toast(`${f.name}: ${e.message}`, 4000); } }
+  if (n) toast(`${n} Track${n > 1 ? "s" : ""} importiert`); renderLib();
+}
+async function renderLib() {
+  const L = $("list"); let all = []; try { all = (await DB.all()).sort((a, b) => b.added - a.added); } catch (e) { L.innerHTML = `<div class="empty">Speicher nicht verfügbar: ${esc(e.message)}</div>`; return; }
+  L.innerHTML = all.length ? all.map((t) => `<button class="trk" data-id="${esc(t.id)}"><b>${esc(t.name)}</b><span>${de(t.km, 1)} km${t.up != null ? ` · ↑ ${de(t.up)} m` : ""} · ${new Date(t.added).toLocaleDateString("de-DE")}</span></button>`).join("")
+    : `<div class="empty">Noch keine Tracks.<br>Tippe auf <b>＋ GPX importieren</b> und wähle eine GPX-Datei<br>(aus Dateien, iCloud, Mail, AirDrop …).</div>`;
+  L.querySelectorAll(".trk").forEach((b) => b.onclick = () => { const t = all.find((x) => x.id === b.dataset.id); if (t) preview(t); });
+}
+function openLib() { if (NAV.on) return confirmPop("Navigation beenden?", "Die laufende Navigation wird gestoppt.", "Beenden", () => { navStop(); openLib(); }); $("lib").hidden = false; renderLib(); }
+function preview(t) {
+  $("lib").hidden = true; TR = prepTrack(t); if (!TR.prof) TR.profLoading = true; APP_LINE = null; NAV.on = false; fitTrack(TR); paintSide(true);
+  const near = POS ? Math.min(...TR.pts.filter((_, i) => i % Math.ceil(TR.pts.length / 400) === 0).map((p) => dist([POS.lat, POS.lon], p))) : null;
+  pop(`<h2>${esc(t.name)}</h2><p>${de(TR.L / 1000, 1)} km${TR.up != null ? ` · ↑ ${de(TR.up)} m · ↓ ${de(TR.dn)} m` : ""} · ${TR.man.filter((m) => Math.abs(m.deg) >= 60).length} Kurven${near != null ? ` · ${fmtD(near).join(" ")} entfernt` : ""}</p>
+    <button class="go" data-a="go">▶ Navigation starten</button>
+    <div class="row"><button data-a="app">↗ Anfahrt zum Track</button><button data-a="rev">⇄ Richtung umkehren</button></div>
+    <div class="row"><button data-a="sim">🏍 Probefahrt</button><button data-a="share">⇪ GPX teilen</button></div>
+    <div class="row"><button data-a="ren">✎ Umbenennen</button><button class="red" data-a="del">✕ Löschen</button></div>
+    <button data-a="x">Zurück zur Bibliothek</button>`, {
+    go: () => { closePop(); navStart(); }, app: () => { closePop(); approach(); }, sim: () => { closePop(); simToggle(); },
+    rev: async () => { t.pts = t.pts.slice().reverse(); t.wpts = t.wpts || []; const L = TR.L;
+      if (t.prof) { t.prof = t.prof.map((p) => [Math.max(0, L - p[0]), p[1]]).reverse(); Object.assign(t, climbStats(t.prof)); } else { const u = t.up; t.up = t.dn; t.dn = u; }
+      await DB.put(t); preview(t); toast("Richtung umgekehrt"); },
+    share: () => shareGpx(t.name, toGpx(t.name, t.pts)),
+    ren: async () => { const n = prompt("Neuer Name", t.name); if (n && n.trim()) { t.name = n.trim(); await DB.put(t); preview(t); } },
+    del: () => confirmPop(`„${t.name}“ löschen?`, "Kann nicht rückgängig gemacht werden.", "Löschen", async () => { await DB.del(t.id); TR = null; openLib(); }),
+    x: () => { closePop(); TR = null; openLib(); } });
+}
+function pop(html, acts) { const p = $("pop"); p.innerHTML = html; p.hidden = false; p.querySelectorAll("button[data-a]").forEach((b) => b.onclick = () => acts[b.dataset.a] && acts[b.dataset.a]()); }
+function closePop() { $("pop").hidden = true; }
+function confirmPop(title, text, yes, fn) { pop(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row"><button data-a="n">Abbrechen</button><button class="red" data-a="y">${esc(yes)}</button></div>`, { n: closePop, y: () => { closePop(); fn(); } }); }
+function menu() {
+  const L = Object.keys(LAYERS);
+  pop(`<h2>Menü</h2>
+    <div class="row">${L.map((k) => `<button data-a="l_${k}" class="${SET.layer === k ? "sel" : ""}">${LAYERS[k].name}</button>`).join("")}<button data-a="night" class="${SET.night ? "sel" : ""}">🌙 Nacht</button></div>
+    <div class="row"><button data-a="north" class="${SET.northUp ? "sel" : ""}">Norden oben</button><button data-a="head" class="${!SET.northUp ? "sel" : ""}">Fahrtrichtung oben</button></div>
+    <p>Kurvenansagen</p><div class="row"><button data-a="c_alle" class="${SET.curves === "alle" ? "sel" : ""}">alle Kurven</button><button data-a="c_normal" class="${SET.curves === "normal" ? "sel" : ""}">ab normalen</button><button data-a="c_scharf" class="${SET.curves === "scharf" ? "sel" : ""}">nur scharfe</button><button data-a="voice" class="${SET.voice ? "sel" : ""}">${SET.voice ? "🔊 an" : "🔇 aus"}</button></div>
+    <div class="row"><button data-a="app">↗ Anfahrt zum Track</button><button data-a="rec">${REC.on ? "■ Aufzeichnung beenden" : "● Fahrt aufzeichnen"}</button></div>
+    <div class="row"><button data-a="sim">${SIM.on ? "■ Probefahrt stoppen" : "🏍 Probefahrt"}</button><button data-a="simv">Probe-Tempo: ${SIM.kmh} km/h</button></div>
+    <div class="row"><button data-a="lib">☰ Bibliothek</button><button data-a="help">❓ Anleitung</button></div>
+    <button data-a="x">Schließen</button>`, Object.assign({
+    night: () => { SET.night = !SET.night; document.body.classList.toggle("night", SET.night); saveSet(); menu(); },
+    north: () => { SET.northUp = true; V.rot = 0; saveSet(); V.dirty = true; menu(); }, head: () => { SET.northUp = false; saveSet(); menu(); },
+    voice: () => { SET.voice = !SET.voice; saveSet(); $("bVoice").textContent = SET.voice ? "🔊" : "🔇"; menu(); },
+    app: () => { closePop(); approach(); }, rec: () => { closePop(); recToggle(); }, sim: () => { closePop(); simToggle(); },
+    simv: () => { const L2 = [25, 45, 70, 100]; SIM.kmh = L2[(L2.indexOf(SIM.kmh) + 1) % L2.length]; menu(); },
+    lib: () => { closePop(); openLib(); }, help: () => { closePop(); help(); }, x: closePop },
+    Object.fromEntries(L.map((k) => ["l_" + k, () => { SET.layer = k; V.z = Math.min(V.z, LAYERS[k].max + 1.5); saveSet(); V.dirty = true; menu(); }])),
+    Object.fromEntries(["alle", "normal", "scharf"].map((k) => ["c_" + k, () => { SET.curves = k; saveSet(); if (NAV.on) { postMan(); paintSide(true); } menu(); }]))));
+}
+function help() {
+  pop(`<h2>❓ So geht's</h2>
+    <p><b>1. GPX laden:</b> ☰ → „＋ GPX importieren“ → Datei aus Dateien/iCloud/Mail wählen. Mehrere Strecken in einer Datei werden einzeln angelegt.</p>
+    <p><b>2. Starten:</b> Track antippen → „▶ Navigation starten“. Bist du weit weg: „↗ Anfahrt zum Track“ berechnet den Weg zum Einstieg.</p>
+    <p><b>3. Fahren:</b> Oben steht die nächste Kurve mit Entfernung, darunter Tempo, Rest-km, Ankunftszeit und die Höhenmeter, die noch kommen. Kurven werden angesagt (Menü ⋯: alle / ab normalen / nur scharfe).</p>
+    <p><b>Abseits:</b> Bist du mehr als 60 m vom Track weg, wird die Karte rot und der Pfeil zeigt zurück zum Track.</p>
+    <p><b>Karte:</b> Ziehen verschiebt (◎ holt die Position zurück), zwei Finger oder ＋/− zoomen, ▲/N wechselt zwischen Fahrtrichtung und Norden oben. Topo, Straße oder Satellit im Menü ⋯.</p>
+    <p><b>Probefahrt:</b> fährt den Track ohne GPS ab – zum Ausprobieren zu Hause.</p>
+    <p><b>Aufzeichnen:</b> ⋯ → „● Fahrt aufzeichnen“, beim Beenden wird die Fahrt gespeichert und kann geteilt werden.</p>
+    <p>Karten: © OpenStreetMap-Mitwirkende, OpenTopoMap, Esri · Höhen & Anfahrt: Valhalla (FOSSGIS). Verkehrsregeln und Fahrverbote vor Ort gelten immer.</p>
+    <button data-a="x">Verstanden</button>`, { x: () => { closePop(); store.set("t7s_help", "1"); } });
+}
+function badge() { $("badge").textContent = [REC.on ? "● Aufnahme" : "", SIM.on ? `🏍 Probefahrt ${SIM.kmh} km/h` : ""].filter(Boolean).join(" · "); }
+
+// =====================================================================  Bedienung
+$("bIn").onclick = () => zoomBy(1); $("bOut").onclick = () => zoomBy(-1);
+$("bCtr").onclick = () => { if (!POS) return toast("Noch kein GPS"); setFollow(true); V.manualZ = 0; };
+$("bRot").onclick = () => { SET.northUp = !SET.northUp; if (SET.northUp) V.rot = 0; saveSet(); V.dirty = true; toast(SET.northUp ? "Norden oben" : "Fahrtrichtung oben"); };
+$("bLib").onclick = openLib; $("bMenu").onclick = menu;
+$("bGo").onclick = () => { if (!TR) return openLib(); if (NAV.on) confirmPop("Navigation stoppen?", "", "Stoppen", navStop); else navStart(); };
+$("bVoice").onclick = () => { SET.voice = !SET.voice; saveSet(); $("bVoice").textContent = SET.voice ? "🔊" : "🔇"; toast(SET.voice ? "Ansagen an" : "Ansagen aus"); if (SET.voice) say("Ansagen an", 1); };
+$("bImp").onclick = () => $("file").click(); $("file").onchange = (e) => { importFiles([...e.target.files]); e.target.value = ""; };
+$("bFree").onclick = () => { $("lib").hidden = true; TR = null; NAV.on = false; APP_LINE = null; if (POS) setFollow(true); paintSide(true); };
+$("bHelp").onclick = help;
+document.addEventListener("dragover", (e) => e.preventDefault()); document.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]); });
+$("bVoice").textContent = SET.voice ? "🔊" : "🔇"; document.body.classList.toggle("night", SET.night); $("bCtr").classList.add("on");
+const onSize = () => { V.dirty = true; paintSide(true); }; window.addEventListener("resize", onSize); window.addEventListener("orientationchange", () => setTimeout(onSize, 300));
+if (window.ResizeObserver) new ResizeObserver(onSize).observe($("map"));
+// GPX, die die iOS-App über „Öffnen mit“ hereinreicht
+window.simpleImport = (name, text) => { importFiles([{ name, text: () => Promise.resolve(text) }]); };
+// Zeichenschleife
+(function loop() { requestAnimationFrame(loop); simStep(); if (V.dirty) { V.dirty = false; drawMap(); } })();
+setInterval(() => { badge(); if (NAV.on) paintSide();
+  if (NAV.on && !V.follow && POS && V.touchT && performance.now() - V.touchT > 12000) { setFollow(true); V.manualZ = 0; } }, 1000);   // nach 12 s ohne Berühren wieder folgen
+renderLib(); paintSide(true); post({ cmd: "ready" });
+if (!store.get("t7s_help")) setTimeout(help, 500);
+window.T7S = { get TR() { return TR; }, NAV, V, SIM, SET, onPos, preview, navStart, navStop, simToggle, DB, parseGpx, saveTrack, renderLib, maneuvers, matchTrack };   // Fehlersuche
+</script>
+</body>
+</html>

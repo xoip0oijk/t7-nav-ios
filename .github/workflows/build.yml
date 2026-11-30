@@ -24,6 +24,13 @@ jobs:
         run: |
           mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/T7Nav.app Payload/
           zip -qr T7Nav.ipa Payload && ls -la T7Nav.ipa
+      - name: T7 Simple bauen (iPad + iPhone, hochkant und quer)
+        run: |
+          xcodebuild -project T7Nav.xcodeproj -scheme T7Simple -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -n 40
+          test -d build/Build/Products/Release-iphoneos/T7Simple.app
+          rm -rf PayloadS && mkdir -p PayloadS/Payload && cp -R build/Build/Products/Release-iphoneos/T7Simple.app PayloadS/Payload/
+          (cd PayloadS && zip -qr ../T7Simple.ipa Payload) && ls -la T7Simple.ipa
       - name: Simulator-Test (startet die App und macht Bildschirmfotos)
         run: |
           xcodebuild -project T7Nav.xcodeproj -scheme T7Nav -configuration Debug -sdk iphonesimulator \
@@ -42,12 +49,32 @@ jobs:
           xcrun simctl io "$DEV" screenshot shots/nach-40s.png
           xcrun simctl spawn "$DEV" log show --last 2m --predicate 'process == "T7Nav"' --style compact > shots/log.txt 2>&1 || true
           tail -n 40 shots/log.txt || true
+          # T7 Simple auf dem iPad-Simulator
+          xcodebuild -project T7Nav.xcodeproj -scheme T7Simple -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | tail -n 20
+          PAD=$(xcrun simctl list devices available | grep -E "iPad" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "iPad: $PAD"
+          if [ -n "$PAD" ]; then
+            xcrun simctl boot "$PAD" && sleep 25
+            xcrun simctl privacy "$PAD" grant location de.t7nav.simple || true
+            xcrun simctl location "$PAD" set 50.9256,7.9339 || true
+            xcrun simctl install "$PAD" simbuild/Build/Products/Debug-iphonesimulator/T7Simple.app
+            xcrun simctl launch "$PAD" de.t7nav.simple
+            sleep 15
+            xcrun simctl io "$PAD" screenshot shots/simple-ipad.png
+          fi
+          xcrun simctl install "$DEV" simbuild/Build/Products/Debug-iphonesimulator/T7Simple.app
+          xcrun simctl privacy "$DEV" grant location de.t7nav.simple || true
+          xcrun simctl launch "$DEV" de.t7nav.simple
+          sleep 12
+          xcrun simctl io "$DEV" screenshot shots/simple-iphone.png
       - name: Ergebnisse hochladen
         uses: actions/upload-artifact@v4
         with:
           name: T7Nav-ios
           path: |
             T7Nav.ipa
+            T7Simple.ipa
             shots/
       - name: Release mit IPA (für AltStore/SideStore)
         uses: softprops/action-gh-release@v2
@@ -55,7 +82,9 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: T7 Nav iOS – Build ${{ github.run_number }}
           body: "Unsignierte IPA – mit AltStore oder SideStore installieren (signiert mit deiner kostenlosen Apple-ID)."
-          files: T7Nav.ipa
+          files: |
+            T7Nav.ipa
+            T7Simple.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 permissions:

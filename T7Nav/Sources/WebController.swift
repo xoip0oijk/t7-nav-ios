@@ -117,6 +117,8 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKNavigatio
             crash.sos = m
         case "share":
             share(name: m["name"] as? String ?? "T7.txt", data: m["data"] as? String ?? "", base64: m["base64"] as? Bool ?? false)
+        case "openUrl":   // externe Links (nur https) im Browser öffnen
+            if let s = m["url"] as? String, s.hasPrefix("https://"), let u = URL(string: s) { UIApplication.shared.open(u) }
         default: break
         }
     }

@@ -33,6 +33,7 @@ targets:
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
         UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
@@ -56,4 +57,67 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.t7nav.ios
         INFOPLIST_FILE: T7Nav/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+  # T7 Simple: GPX-Navigation, iPad und iPhone hochkant und quer
+  T7Simple:
+    type: application
+    platform: iOS
+    sources:
+      - path: T7Nav/SourcesSimple
+      - path: T7Nav/Sources/Location.swift
+      - path: T7Nav/Sources/Speech.swift
+      - path: T7Nav/Sources/Schemes.swift
+      - path: T7Nav/Assets.xcassets
+      - path: T7Nav/SimpleWeb
+        type: folder
+        buildPhase: resources
+    info:
+      path: T7Nav/InfoSimple.plist
+      properties:
+        CFBundleDisplayName: T7 Simple
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - location
+          - audio
+        NSLocationWhenInUseUsageDescription: "T7 Simple zeigt deine Position auf der Karte und führt dich am GPX-Track entlang."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Damit die Kurvenansagen auch bei gesperrtem Bildschirm weiterlaufen."
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: GPX-Track
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.topografix.gpx
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeDescription: GPX-Track
+            UTTypeConformsTo:
+              - public.xml
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - gpx
+              public.mime-type:
+                - application/gpx+xml
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.t7nav.simple
+        INFOPLIST_FILE: T7Nav/InfoSimple.plist
         GENERATE_INFOPLIST_FILE: NO

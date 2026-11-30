@@ -21,6 +21,7 @@ A.readDtc = () => post("obdDtc", { mode: "03" });
 A.clearDtc = () => post("obdDtc", { mode: "04" });
 A.setCrashDetect = (on) => post("crash", { on: !!on });
 A.setNav = (on) => post("nav", { active: !!on });
+A.openWeb = (url) => { if (/^https:\/\//.test(String(url))) post("openUrl", { url: String(url) }); };
 A.shareFile = (name, data, mime, base64) => post("share", { name: String(name), data: String(data), mime: String(mime), base64: !!base64 });
 A.recStart = () => { const r = orig.recStart(); post("rec", { on: true }); return r; };
 A.recStop = () => { const r = orig.recStop(); post("rec", { on: false }); return r; };

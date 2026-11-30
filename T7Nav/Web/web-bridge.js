@@ -46,7 +46,7 @@ const G = { last: null, odo: lsGet("t7web_odo", 0), prev: null, watch: null, rec
 function onPos(p) {
   const c = p.coords, l = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude, spd: c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null, brg: c.heading != null && !isNaN(c.heading) && c.speed > .8 ? c.heading : null, t: p.timestamp || Date.now(), mono: performance.now() };
   if (G.prev && l.acc < 35) { const d = distM(G.prev.lat, G.prev.lon, l.lat, l.lon); if (d > 3 && d < 500) { G.odo += d; G.prev = l; if (Math.random() < .1) lsSet("t7web_odo", G.odo); } } else if (l.acc < 35) G.prev = l;
-  G.last = l; recTick(l);
+  G.last = l; recTick(l); if (l.spd != null && l.spd > 3) G.lastMove = Date.now();
 }
 function startGps() {
   if (window.T7webNoGeo) return;
@@ -75,6 +75,8 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 // ---------------------------------------------------------------- Sprache
 let speakPrio = 0;
+// Safari gibt Sprache erst nach einem Tippen frei: beim ersten Tippen einmal leise „entsperren“
+document.addEventListener("pointerdown", () => { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); speechSynthesis.getVoices(); } catch (e) {} }, { once: true, capture: true });
 function speak(text, prio = 1) {
   if (!("speechSynthesis" in window) || !text) return;
   const s = speechSynthesis;
@@ -151,7 +153,7 @@ function parsePois(j) {
   for (const e of j.elements || []) {
     const t = e.tags; if (!t) continue; const lat = e.lat ?? (e.center && e.center.lat), lon = e.lon ?? (e.center && e.center.lon); if (lat == null) continue;
     const am = t.amenity || "", tu = t.tourism || "", le = t.leisure || "";
-    const cat = t.highway === "speed_camera" ? "camera" : am === "fuel" ? "fuel" : am === "drinking_water" || t.natural === "spring" ? "water" : tu === "camp_site" || tu === "caravan_site" ? "camping"
+    const cat = t.highway === "speed_camera" ? "camera" : t.mountain_pass === "yes" ? "pass" : am === "fuel" ? "fuel" : am === "drinking_water" || t.natural === "spring" ? "water" : tu === "camp_site" || tu === "caravan_site" ? "camping"
       : le === "picnic_table" || tu === "picnic_site" ? "table" : am === "shelter" || tu === "wilderness_hut" || tu === "alpine_hut" ? "shelter" : tu === "viewpoint" ? "view" : am === "toilets" ? "toilet" : "food";
     const info = [];
     if (cat === "table") { if (t.covered === "yes" || t.shelter === "yes") info.push("überdacht"); if (tu === "picnic_site") info.push("Rastplatz"); if (t.fireplace === "yes") info.push("Feuerstelle"); }
@@ -161,18 +163,19 @@ function parsePois(j) {
     else if (cat === "view" && t.ele) info.push(t.ele + " m");
     else if (cat === "fuel" && t.opening_hours === "24/7") info.push("24 h");
     else if (cat === "food") info.push(({ cafe: "Café", fast_food: "Imbiss", biergarten: "Biergarten" })[am] || "Restaurant");
+    else if (cat === "pass") { if (t.ele) info.push(String(t.ele).split(/[.;]/)[0] + " m"); }
     else if (cat === "camera") { if (t.maxspeed) info.push(/^\d+$/.test(t.maxspeed) ? t.maxspeed + " km/h" : t.maxspeed); info.push("fest installiert"); }
-    const label = { fuel: "Tankstelle", water: "Wasser", camping: "Camping", food: "Essen", table: "Picknicktisch", shelter: "Unterstand", view: "Aussicht", toilet: "WC", camera: "Blitzer" }[cat];
+    const label = { fuel: "Tankstelle", water: "Wasser", camping: "Camping", food: "Essen", table: "Picknicktisch", shelter: "Unterstand", view: "Aussicht", toilet: "WC", camera: "Blitzer", pass: "Pass" }[cat];
     out.push({ cat, name: t.name || t.brand || label, lat, lon, info: info.join(" · ") });
   }
   return out;
 }
-const CELL = .1, RADIUS = { fuel: 1500, water: 700, camping: 2500, food: 700, table: 500, shelter: 1000, view: 800, toilet: 500, camera: 80 };
-const cellKey = (la, lo) => Math.floor(la / CELL) + "_" + Math.floor(lo / CELL);
+const CELL = .1, RADIUS = { fuel: 1500, water: 700, camping: 2500, food: 700, table: 500, shelter: 1000, view: 800, toilet: 500, camera: 80, pass: 300 };
+const cellKey = (la, lo) => "v2_" + Math.floor(la / CELL) + "_" + Math.floor(lo / CELL);   // v2: mit Pässen
 function cellQuery(cells) {
   let q = "[out:json][timeout:40];\n(\n";
-  for (const k of cells) { const [a, b] = k.split("_").map(Number), bb = `${(a * CELL).toFixed(1)},${(b * CELL).toFixed(1)},${((a + 1) * CELL).toFixed(1)},${((b + 1) * CELL).toFixed(1)}`;
-    q += `node["amenity"~"^(fuel|drinking_water|restaurant|fast_food|cafe|biergarten|toilets|shelter)$"](${bb});\nway["amenity"~"^(fuel|toilets|shelter)$"](${bb});\nnode["natural"="spring"]["drinking_water"="yes"](${bb});\nnwr["tourism"~"^(camp_site|caravan_site|picnic_site|wilderness_hut|alpine_hut|viewpoint)$"](${bb});\nnode["leisure"="picnic_table"](${bb});\nnode["highway"="speed_camera"](${bb});\n`; }
+  for (const k of cells) { const [a, b] = k.replace(/^v2_/, "").split("_").map(Number), bb = `${(a * CELL).toFixed(1)},${(b * CELL).toFixed(1)},${((a + 1) * CELL).toFixed(1)},${((b + 1) * CELL).toFixed(1)}`;
+    q += `node["amenity"~"^(fuel|drinking_water|restaurant|fast_food|cafe|biergarten|toilets|shelter)$"](${bb});\nway["amenity"~"^(fuel|toilets|shelter)$"](${bb});\nnode["natural"="spring"]["drinking_water"="yes"](${bb});\nnwr["tourism"~"^(camp_site|caravan_site|picnic_site|wilderness_hut|alpine_hut|viewpoint)$"](${bb});\nnode["leisure"="picnic_table"](${bb});\nnode["highway"="speed_camera"](${bb});\nnode["mountain_pass"="yes"](${bb});\n`; }
   return q + ");\nout center tags;";
 }
 async function loadCells(cells, onPart) {
@@ -220,9 +223,9 @@ async function poisForRoute(pts, tag) {
 async function poisNear(lat, lon, radius, seq) {
   try {
     const dLa = radius / 111000, dLo = radius / (111000 * Math.cos(lat * RAD)), cells = [];
-    for (let a = Math.floor((lat - dLa) / CELL); a <= Math.floor((lat + dLa) / CELL); a++) for (let b = Math.floor((lon - dLo) / CELL); b <= Math.floor((lon + dLo) / CELL); b++) cells.push(a + "_" + b);
+    for (let a = Math.floor((lat - dLa) / CELL); a <= Math.floor((lat + dLa) / CELL); a++) for (let b = Math.floor((lon - dLo) / CELL); b <= Math.floor((lon + dLo) / CELL); b++) cells.push("v2_" + a + "_" + b);
     const r = await loadCells(cells); if (r.n && r.fails === r.n) throw new Error("OpenStreetMap-Server nicht erreichbar");
-    const lim = { fuel: 1, camping: 1, shelter: .5, camera: 1, table: .34, toilet: .34 };
+    const lim = { fuel: 1, camping: 1, shelter: .5, camera: 1, pass: 1, table: .34, toilet: .34 };
     cb("setNear", { seq, lat, lon, items: r.all.filter((p) => distM(lat, lon, p.lat, p.lon) <= radius * (lim[p.cat] || .5)) });
   } catch (e) { cb("setNear", { seq, error: e.message || "offline?" }); }
 }
@@ -401,18 +404,22 @@ function obdState() {
 }
 
 // ---------------------------------------------------------------- Sturzerkennung mit den iPhone-Sensoren (gleiche Logik wie in der Android-App)
-const CRASH = { on: false, ref: [0, 0, 0], refN: 0, grav: [0, 0, 9.8], impactT: 0, impactG: 0, lastFastT: 0, since: 0, fired: -1e9 };   // fired weit in der Vergangenheit: sonst gäbe es in den ersten 2 min keinen Alarm
+const CRASH = { on: false, ref: [0, 0, 0], refN: 0, grav: [0, 0, 9.8], impactT: 0, impactG: 0, lastFastT: 0, since: 0, fired: -1e9, hiN: 0, stopT: 0 };   // fired weit in der Vergangenheit: sonst gäbe es in den ersten 2 min keinen Alarm
 const gpsSpeed = () => { const o = obdState(); if (o.speed != null) return o.speed; const l = G.last; return l && performance.now() - l.mono < 5000 && l.spd != null ? l.spd : 0; };
 function onMotion(e) {
   if (!CRASH.on) return; const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
   const t = performance.now(), v = [a.x, a.y, a.z], g = Math.hypot(...v) / 9.81, spd = gpsSpeed();
   for (let i = 0; i < 3; i++) CRASH.grav[i] += (v[i] - CRASH.grav[i]) * .08;
   if (spd > 20) { CRASH.lastFastT = t; if (g > .7 && g < 1.3) { const k = CRASH.refN < 200 ? 1 / ++CRASH.refN : .005; for (let i = 0; i < 3; i++) CRASH.ref[i] += (CRASH.grav[i] - CRASH.ref[i]) * k; } }
-  if (g > 3.5 && t - CRASH.lastFastT < 5000) { CRASH.impactT = t; CRASH.impactG = Math.max(CRASH.impactG, g); }
-  if (!CRASH.impactT || t - CRASH.impactT > 60000) { CRASH.impactT = 0; CRASH.impactG = 0; CRASH.since = 0; return; }
+  CRASH.hiN = g > 3.5 ? CRASH.hiN + 1 : 0;   // ≥ 3 Werte in Folge, keine Einzelspitzen (Schlagloch)
+  if (CRASH.hiN >= 3 && t - CRASH.lastFastT < 5000) { if (!CRASH.impactT) CRASH.stopT = 0; CRASH.impactT = t; CRASH.impactG = Math.max(CRASH.impactG, g); }
+  if (!CRASH.impactT || t - CRASH.impactT > 60000) { CRASH.impactT = 0; CRASH.impactG = 0; CRASH.since = 0; CRASH.stopT = 0; return; }
+  if (spd < 3) { if (!CRASH.stopT) CRASH.stopT = t; } else CRASH.stopT = 0;
   const r = CRASH.ref, q = CRASH.grav, la = Math.hypot(...r), lb = Math.hypot(...q), tilt = la > 1 && lb > 1 ? Math.acos(Math.max(-1, Math.min(1, (r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) / (la * lb)))) / RAD : 0;
-  const bad = CRASH.refN > 50 && (tilt > 50 || (spd < 3 && t - CRASH.impactT > 3000));
-  if (bad && spd < 5) { if (!CRASH.since) CRASH.since = t; } else CRASH.since = 0;
+  // liegt + steht; Stillstand allein (Ampel nach Schlagloch) nur bei sehr hartem Schlag direkt davor
+  const hardStop = CRASH.impactG > 6 && CRASH.stopT && CRASH.stopT - CRASH.impactT <= 3000;
+  const bad = spd < 3 && ((CRASH.refN > 50 && tilt > 50) || hardStop);
+  if (bad) { if (!CRASH.since) CRASH.since = t; } else CRASH.since = 0;
   if (CRASH.since && t - CRASH.since > 12000 && t - CRASH.fired > 120000) { CRASH.fired = t; const why = `Schlag ${CRASH.impactG.toFixed(1)} g, Lage ${Math.round(tilt)}° gedreht`; CRASH.impactT = 0; CRASH.impactG = 0; CRASH.since = 0; cb("crashSuspect", why); }
 }
 window.T7webCrash = () => JSON.stringify(Object.assign({}, CRASH, { spd: gpsSpeed() }));   // Fehlersuche
@@ -446,13 +453,14 @@ let pendingBackup = null;
 // ---------------------------------------------------------------- Die Brücke
 window.Android = {
   ready() { startGps(); keepAwake(); setInterval(push, 250); obdAutoReconnect(); if (CUR && CUR.pts) setTimeout(() => { cb("setRoute", CUR); poisForRoute(CUR.pts, `gpx:${CUR.pts.length}:${CUR.name || ""}`); }, 300); },
+  openWeb(url) { if (/^https:\/\//.test(String(url))) window.open(String(url), "_blank", "noopener"); },   // Links (TET, Lost Places, Strava, Karten)
   setTyping() {}, setNav() {}, prefetchTiles() {}, setCrashDetect(on) { crashEnable(on); },
   // OBD gibt es im Browser nicht (kein Bluetooth in Safari)
   listObd() { if (!navigator.bluetooth) { toast("Bluetooth geht nicht in Safari – T7 Nav im kostenlosen Browser „Bluefy“ öffnen (App Store)"); return "[]"; } return JSON.stringify([{ name: "Bluetooth-LE-Adapter suchen …", addr: "web-ble" }]); },
   connectObd() { obdConnect(); }, disconnectObd() { OBD.gen++; try { OBD.dev && OBD.dev.gatt.disconnect(); } catch {} OBD.status = "aus"; localStorage.removeItem("t7web_obd"); },
   readDtc() { if (OBD.status !== "verbunden") return toast("OBD-Adapter nicht verbunden"); OBD.dtc = "03"; }, clearDtc() { if (OBD.status !== "verbunden") return toast("OBD-Adapter nicht verbunden"); OBD.dtc = "04"; },
   say(t) { speak(t, 1); }, say2(t, p) { speak(t, p); }, speechStats() { return JSON.stringify({ pending: 0, prio: speakPrio }); },
-  getJson(url, id) { const host = (() => { try { return new URL(url).host; } catch { return ""; } })(); if (!["api.open-meteo.com", "api.rainviewer.com"].includes(host)) { T7().json && T7().json(id, null); return; }
+  getJson(url, id) { const host = (() => { try { return new URL(url).host; } catch { return ""; } })(); if (!["api.open-meteo.com", "api.rainviewer.com", "photon.komoot.io"].includes(host)) { T7().json && T7().json(id, null); return; }
     getJSON(url).then((j) => T7().json(id, j)).catch((e) => T7().json(id, e.message === "429" ? { __error: 429 } : null)); },
   elevation(lats, lons, seq) { (async () => { try { const la = lats.split(","), lo = lons.split(","), out = []; for (let i = 0; i < la.length; i += 100) { const r = await getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${la.slice(i, i + 100).join(",")}&longitude=${lo.slice(i, i + 100).join(",")}`); out.push(...r.elevation); } cb("elevation", { seq, ele: out }); } catch (e) { cb("elevation", { seq, error: e.message || "offline?" }); } })(); },
   route(req) { doRoute(req); }, trace(req) { doTrace(req); }, attrs(req) { doAttr(req); }, search(q, lat, lon, seq) { doSearch(q, lat, lon, seq); },
@@ -480,6 +488,10 @@ window.Android = {
   rideDelete(id) { RIDES.delete(id); idbDel("rides", id); return true; },
   // Notfall: iOS erlaubt kein automatisches Senden – SMS-App mit fertigem Text öffnen
   sosHasPermission() { return true; }, sosRequestPermission() {},
+  // neu seit v2.x der Android-App: im Browser schlank nachgebildet
+  motionLastMove() { return G.lastMove || 0; },             // Fahrtenbuch: letzte Bewegung (Hintergrund-Lücken)
+  setManeuvers() {},                                        // Hintergrund-Ansagen macht die iOS-App selbst (ios-bridge)
+  loadGpxText(name, xml) { libAdd(name, xml, "aufnahme").then((id) => id && this.libLoad(id)).catch(() => toast("TracBack konnte nicht geladen werden")); },
   sendSos(number, text) { return sendSos(number, text); },
   sosTest(text) { const cfg = lsGet("t7sosway", { mode: "sms" }); if (cfg.mode !== "telegram") return toast("Test nur für Telegram – Kurzbefehl/SMS bitte im Kurzbefehle-App testen"); telegramSend(cfg, text || "T7 Nav: Testnachricht – alles in Ordnung.", G.last).then(() => toast("Testnachricht per Telegram gesendet")).catch((e) => toast("Telegram-Test fehlgeschlagen: " + e.message)); },
   // Speicher
