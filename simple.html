@@ -92,6 +92,37 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .pop .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pop button { width: 100%; }
 .pop button.red { background: #4a1a1a; } .pop button.sel { outline: 3px solid var(--acc); }
 .toast { position: fixed; z-index: 20; left: 50%; top: calc(16px + var(--sat)); transform: translateX(-50%); background: rgba(12,16,22,.94); padding: 12px 18px; border-radius: 14px; font-weight: 700; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; text-align: center; }
+/* iPhone: Karte über den ganzen Bildschirm (auch unter Notch/Home-Balken), Infos schweben halbdurchsichtig darüber */
+@media (orientation: portrait) and (max-width: 500px), (orientation: landscape) and (max-height: 500px) {
+  .app { display: block; }
+  .map { position: absolute; inset: 0; }
+  .side { position: absolute; inset: 0; z-index: 3; background: none; border: 0; pointer-events: none; display: flex !important; flex-direction: column; gap: 8px; }
+  .side > * { pointer-events: auto; }
+  .man, .st, .bar button:not(.go):not(.red) { background: rgba(14,19,26,.86); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .man.off { background: rgba(110,20,20,.92); } .man.fin { background: rgba(17,66,31,.92); }
+  .prof { display: none !important; }
+  .stats { margin-top: auto; }
+  .bar { margin-top: 0; }
+  .bar button { box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  .st { box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  .side { padding: calc(8px + var(--sat)) calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal)); }
+  .man { min-height: 84px; padding: 10px 14px; } .man svg { width: 60px; height: 60px; } .man .d { font-size: 36px; }
+  .stats { grid-template-columns: repeat(4, 1fr); gap: 6px; } .st { padding: 6px 8px; border-radius: 14px; }
+  .st small { font-size: 11px; letter-spacing: .03em; } .st b { font-size: 21px; } .st i { font-size: 12px; margin-left: 2px; }
+  .bar button { padding: 0 6px; min-height: 56px; }
+  .mbtn.l, .mbtn.r { top: calc(var(--sat) + 112px); }
+  .badge { bottom: calc(var(--sab) + 150px); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .side { left: auto; width: min(300px, 38vw); padding: calc(8px + var(--sat)) calc(8px + var(--sar)) calc(8px + var(--sab)) 0; }
+  .mbtn.l { left: calc(10px + var(--sal)); top: calc(10px + var(--sat)); }
+  .mbtn.r { right: calc(min(300px, 38vw) + 10px + var(--sar)); top: calc(10px + var(--sat)); }
+  .spd { left: calc(10px + var(--sal)); bottom: calc(10px + var(--sab)); }
+  .badge { left: calc(50% - min(150px, 19vw)); bottom: calc(10px + var(--sab)); }
+  .mbtn button { width: 52px; height: 52px; font-size: 23px; } .mbtn { gap: 8px; }
+}
 body.night .map canvas { filter: brightness(.62) contrast(1.1); }
 </style>
 </head>
