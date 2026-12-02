@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="T7 Simple">
 <meta name="theme-color" content="#06080b">
 <link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="simple.webmanifest">
 <title>T7 Simple · GPX-Navigation</title>
 <style>
 /* T7 Simple: GPX-Navigation für iPad und iPhone, hochkant und quer. Eine Datei, keine Abhängigkeiten. */
@@ -91,6 +92,37 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 .pop .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pop button { width: 100%; }
 .pop button.red { background: #4a1a1a; } .pop button.sel { outline: 3px solid var(--acc); }
 .toast { position: fixed; z-index: 20; left: 50%; top: calc(16px + var(--sat)); transform: translateX(-50%); background: rgba(12,16,22,.94); padding: 12px 18px; border-radius: 14px; font-weight: 700; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; text-align: center; }
+/* iPhone: Karte über den ganzen Bildschirm (auch unter Notch/Home-Balken), Infos schweben halbdurchsichtig darüber */
+@media (orientation: portrait) and (max-width: 500px), (orientation: landscape) and (max-height: 500px) {
+  .app { display: block; }
+  .map { position: absolute; inset: 0; }
+  .side { position: absolute; inset: 0; z-index: 3; background: none; border: 0; pointer-events: none; display: flex !important; flex-direction: column; gap: 8px; }
+  .side > * { pointer-events: auto; }
+  .man, .st, .bar button:not(.go):not(.red) { background: rgba(14,19,26,.86); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .man.off { background: rgba(110,20,20,.92); } .man.fin { background: rgba(17,66,31,.92); }
+  .prof { display: none !important; }
+  .stats { margin-top: auto; }
+  .bar { margin-top: 0; }
+  .bar button { box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  .st { box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  .side { padding: calc(8px + var(--sat)) calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal)); }
+  .man { min-height: 84px; padding: 10px 14px; } .man svg { width: 60px; height: 60px; } .man .d { font-size: 36px; }
+  .stats { grid-template-columns: repeat(4, 1fr); gap: 6px; } .st { padding: 6px 8px; border-radius: 14px; }
+  .st small { font-size: 11px; letter-spacing: .03em; } .st b { font-size: 21px; } .st i { font-size: 12px; margin-left: 2px; }
+  .bar button { padding: 0 6px; min-height: 56px; }
+  .mbtn.l, .mbtn.r { top: calc(var(--sat) + 112px); }
+  .badge { bottom: calc(var(--sab) + 150px); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .side { left: auto; width: min(300px, 38vw); padding: calc(8px + var(--sat)) calc(8px + var(--sar)) calc(8px + var(--sab)) 0; }
+  .mbtn.l { left: calc(10px + var(--sal)); top: calc(10px + var(--sat)); }
+  .mbtn.r { right: calc(min(300px, 38vw) + 10px + var(--sar)); top: calc(10px + var(--sat)); }
+  .spd { left: calc(10px + var(--sal)); bottom: calc(10px + var(--sab)); }
+  .badge { left: calc(50% - min(150px, 19vw)); bottom: calc(10px + var(--sab)); }
+  .mbtn button { width: 52px; height: 52px; font-size: 23px; } .mbtn { gap: 8px; }
+}
 body.night .map canvas { filter: brightness(.62) contrast(1.1); }
 </style>
 </head>
@@ -137,7 +169,7 @@ function bearing(a, b) { const y = Math.sin((b[1] - a[1]) * R2) * Math.cos(b[0] 
 const angDiff = (a, b) => ((b - a + 540) % 360) - 180;   // −180…180, positiv = rechts
 function toast(t, ms = 2400) { const el = $("toast"); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.opacity = 0, ms); }
 function post(m) { try { window.webkit.messageHandlers.t7s.postMessage(m); return true; } catch (e) { return false; } }
-const SET = Object.assign({ layer: "topo", northUp: false, voice: true, curves: "normal", night: false, z: 15 }, (() => { try { return JSON.parse(localStorage.getItem("t7s_set") || "{}"); } catch (e) { return {}; } })());
+const SET = Object.assign({ layer: "topo", northUp: false, voice: true, curves: "normal", night: false, full: true, z: 15 }, (() => { try { return JSON.parse(localStorage.getItem("t7s_set") || "{}"); } catch (e) { return {}; } })());
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 const saveSet = () => store.set("t7s_set", JSON.stringify(SET));
 
@@ -342,6 +374,27 @@ function onPos(p) {   // p: {lat, lon, acc, spd (m/s) | null, hdg | null, alt | 
 if (NATIVE) window.simpleLocs = (batch) => { for (const l of batch) onPos({ lat: l.latitude, lon: l.longitude, acc: l.accuracy, spd: l.speed != null ? l.speed : null, hdg: l.heading != null ? l.heading : null, alt: l.altitude != null ? l.altitude : null, t: l.t || Date.now() }); };
 else if (navigator.geolocation) navigator.geolocation.watchPosition((g) => onPos({ lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, spd: g.coords.speed, hdg: g.coords.heading != null && !isNaN(g.coords.heading) ? g.coords.heading : null, alt: g.coords.altitude, t: g.timestamp }),
   (e) => { if (e.code === 1) toast("Standort nicht erlaubt – in den Einstellungen freigeben", 5000); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+
+// =====================================================================  Vollbild (Standard an)
+// iPad/Android/PC: Vollbild beim ersten Tippen (Browser verlangt ein Tippen). iPhone-Safari kann das nicht –
+// dort geht Vollbild nur als App vom Home-Bildschirm, dafür einmal ein Hinweis.
+const FS = { el: document.documentElement,
+  standalone: () => !!navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches,
+  active: () => !!(document.fullscreenElement || document.webkitFullscreenElement) };
+FS.can = !!(FS.el.requestFullscreen || FS.el.webkitRequestFullscreen);
+function fsOn() {
+  if (NATIVE || FS.standalone() || !FS.can || FS.active()) return;
+  try { const r = (FS.el.requestFullscreen || FS.el.webkitRequestFullscreen).call(FS.el, { navigationUI: "hide" }); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+}
+function fsOff() { if (!FS.active()) return; try { const r = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+document.addEventListener("pointerup", (e) => { if (SET.full && !e.target.closest("[data-a=full]")) fsOn(); }, { capture: true });
+["fullscreenchange", "webkitfullscreenchange"].forEach((ev) => document.addEventListener(ev, () => { V.dirty = true; setTimeout(() => dispatchEvent(new Event("resize")), 150); }));
+function fsHint() {
+  if (NATIVE || FS.standalone() || FS.can || store.get("t7s_a2hs")) return;
+  pop(`<h2>⛶ Vollbild</h2><p>Auf dem iPhone gibt es Vollbild nur als App vom Home-Bildschirm:</p>
+    <p><b>1.</b> Unten in Safari auf <b>Teilen</b> (□↑) tippen<br><b>2.</b> <b>„Zum Home-Bildschirm“</b> wählen<br><b>3.</b> T7 Simple ab jetzt über das neue Symbol starten – ohne Adressleiste, im Vollbild.</p>
+    <button data-a="x">Verstanden</button>`, { x: () => { closePop(); store.set("t7s_a2hs", "1"); } });
+}
 
 // =====================================================================  Sprache
 let lastSay = "", primed = false;
@@ -562,13 +615,14 @@ function menu() {
     <p>Kurvenansagen</p><div class="row"><button data-a="c_alle" class="${SET.curves === "alle" ? "sel" : ""}">alle Kurven</button><button data-a="c_normal" class="${SET.curves === "normal" ? "sel" : ""}">ab normalen</button><button data-a="c_scharf" class="${SET.curves === "scharf" ? "sel" : ""}">nur scharfe</button><button data-a="voice" class="${SET.voice ? "sel" : ""}">${SET.voice ? "🔊 an" : "🔇 aus"}</button></div>
     <div class="row"><button data-a="app">↗ Anfahrt zum Track</button><button data-a="rec">${REC.on ? "■ Aufzeichnung beenden" : "● Fahrt aufzeichnen"}</button></div>
     <div class="row"><button data-a="sim">${SIM.on ? "■ Probefahrt stoppen" : "🏍 Probefahrt"}</button><button data-a="simv">Probe-Tempo: ${SIM.kmh} km/h</button></div>
-    <div class="row"><button data-a="lib">☰ Bibliothek</button><button data-a="help">❓ Anleitung</button></div>
+    <div class="row"><button data-a="full" class="${SET.full ? "sel" : ""}">⛶ Vollbild ${SET.full ? "an" : "aus"}</button><button data-a="lib">☰ Bibliothek</button><button data-a="help">❓ Anleitung</button></div>
     <button data-a="x">Schließen</button>`, Object.assign({
     night: () => { SET.night = !SET.night; document.body.classList.toggle("night", SET.night); saveSet(); menu(); },
     north: () => { SET.northUp = true; V.rot = 0; saveSet(); V.dirty = true; menu(); }, head: () => { SET.northUp = false; saveSet(); menu(); },
     voice: () => { SET.voice = !SET.voice; saveSet(); $("bVoice").textContent = SET.voice ? "🔊" : "🔇"; menu(); },
     app: () => { closePop(); approach(); }, rec: () => { closePop(); recToggle(); }, sim: () => { closePop(); simToggle(); },
     simv: () => { const L2 = [25, 45, 70, 100]; SIM.kmh = L2[(L2.indexOf(SIM.kmh) + 1) % L2.length]; menu(); },
+    full: () => { SET.full = !SET.full; saveSet(); if (SET.full) { if (FS.can) fsOn(); else { store.set("t7s_a2hs", ""); fsHint(); return; } } else fsOff(); menu(); },
     lib: () => { closePop(); openLib(); }, help: () => { closePop(); help(); }, x: closePop },
     Object.fromEntries(L.map((k) => ["l_" + k, () => { SET.layer = k; V.z = Math.min(V.z, LAYERS[k].max + 1.5); saveSet(); V.dirty = true; menu(); }])),
     Object.fromEntries(["alle", "normal", "scharf"].map((k) => ["c_" + k, () => { SET.curves = k; saveSet(); if (NAV.on) { postMan(); paintSide(true); } menu(); }]))));
@@ -583,7 +637,7 @@ function help() {
     <p><b>Probefahrt:</b> fährt den Track ohne GPS ab – zum Ausprobieren zu Hause.</p>
     <p><b>Aufzeichnen:</b> ⋯ → „● Fahrt aufzeichnen“, beim Beenden wird die Fahrt gespeichert und kann geteilt werden.</p>
     <p>Karten: © OpenStreetMap-Mitwirkende, OpenTopoMap, Esri · Höhen & Anfahrt: Valhalla (FOSSGIS). Verkehrsregeln und Fahrverbote vor Ort gelten immer.</p>
-    <button data-a="x">Verstanden</button>`, { x: () => { closePop(); store.set("t7s_help", "1"); } });
+    <button data-a="x">Verstanden</button>`, { x: () => { closePop(); store.set("t7s_help", "1"); setTimeout(fsHint, 300); } });
 }
 function badge() { $("badge").textContent = [REC.on ? "● Aufnahme" : "", SIM.on ? `🏍 Probefahrt ${SIM.kmh} km/h` : ""].filter(Boolean).join(" · "); }
 
@@ -608,7 +662,7 @@ window.simpleImport = (name, text) => { importFiles([{ name, text: () => Promise
 setInterval(() => { badge(); if (NAV.on) paintSide();
   if (NAV.on && !V.follow && POS && V.touchT && performance.now() - V.touchT > 12000) { setFollow(true); V.manualZ = 0; } }, 1000);   // nach 12 s ohne Berühren wieder folgen
 renderLib(); paintSide(true); post({ cmd: "ready" });
-if (!store.get("t7s_help")) setTimeout(help, 500);
+if (!store.get("t7s_help")) setTimeout(help, 500); else setTimeout(fsHint, 800);
 window.T7S = { get TR() { return TR; }, NAV, V, SIM, SET, onPos, preview, navStart, navStop, simToggle, DB, parseGpx, saveTrack, renderLib, maneuvers, matchTrack };   // Fehlersuche
 </script>
 </body>
