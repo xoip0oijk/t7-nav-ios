@@ -313,6 +313,9 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 .dtc { padding: 1.1cqh 1.6cqw; display: flex; flex-direction: column; gap: .8cqh; overflow: hidden; }
 .dtcrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.2cqw; align-items: center; padding: .6cqh 1cqw; border-radius: 1cqh; background: var(--a-tile2); font-size: 2.4cqh; font-weight: 600; }
 .dtcrow.sel { outline: .4cqh solid var(--a-acc); }
+.dtcbtns { display: flex; flex-wrap: wrap; gap: 1cqw; margin-top: 1cqh; }
+.dtcbtns button { flex: 1 1 auto; min-height: 6cqh; padding: .8cqh 1.6cqw; border-radius: 1.2cqh; background: var(--a-tile2); color: var(--a-fg, inherit); font: 700 2.4cqh Inter, sans-serif; border: 0; }
+.dtcbtns button.red { background: #5a1c1c; } .dtcbtns button.on { outline: .3cqh solid var(--a-ok); }
 .dtcrow b { font-family: var(--font-digit); font-weight: 400; font-size: 3cqh; color: var(--a-amber); }
 .dtcrow span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dtcrow em { font-style: normal; font-size: 2cqh; color: var(--a-dim); }
@@ -798,7 +801,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
                   <div class="tile"><div class="lbl">Gasgriff</div><div class="num"><span data-bind="thrNum">--</span><span class="unit">%</span></div></div>
                   <div class="tile tap" id="voltTile"><div class="lbl">Spannung ›</div><div class="num"><span data-bind="voltNum">--</span><span class="unit">V</span></div></div>
                   <div class="tile tap mtile" id="maintTile"><div class="lbl">Wartung</div></div>
-                  <div class="tile"><div class="lbl">Tank (gerechnet)</div><div class="num" data-s-bind="fuel"><span data-bind="fuelL">--</span><span class="unit">l</span></div></div>
+                  <div class="tile"><div class="lbl" data-bind="fuelLbl">Tank (gerechnet)</div><div class="num" data-s-bind="fuel"><span data-bind="fuelL">--</span><span class="unit">l</span></div></div>
                 </div>
                 <div class="card tpms">
                   <div class="lbl" style="grid-column:1/-1">Reifendruck · BLE-Sensoren <span data-bind="tpNote"></span></div>

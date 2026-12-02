@@ -53,6 +53,7 @@ const PROFILE_DEF = {
 let SAVE = store.get("t7app", null);
 if (!SAVE || !SAVE.profiles) SAVE = { profile: "adventure", profiles: clone(PROFILE_DEF), demo: !NATIVE };
 for (const k in SAVE.profiles) if (SAVE.profiles[k].offTol == null) SAVE.profiles[k].offTol = 150;   // neue Einstellung in alten Profilen
+for (const k in SAVE.profiles) { const p = SAVE.profiles[k]; if (p.dtcAuto == null) p.dtcAuto = true; if (p.rpmSmooth == null) p.rpmSmooth = true; }
 for (const k in PROFILE_DEF) SAVE.profiles[k] = Object.assign(clone(PROFILE_DEF[k]), SAVE.profiles[k] || {});
 if (!PROFILE_DEF[SAVE.profile]) SAVE.profile = "adventure";
 if (!NATIVE) SAVE.demo = true;
@@ -286,7 +287,7 @@ function tripKey() { return (typeof SAVE !== "undefined" && SAVE && SAVE.demo) ?
 // ============================================================  Zustand
 const S = {
   gps: { fix: false, lat: 0, lon: 0, alt: NaN, spd: NaN, brg: NaN, acc: 99, t: 0 },
-  obd: { status: "aus", live: false, speed: NaN, rpm: NaN, coolant: NaN, voltage: NaN, air: NaN, thr: NaN, load: NaN, t: 0 },
+  obd: { status: "aus", live: false, speed: NaN, rpm: NaN, rpmRaw: NaN, fuel: NaN, fuelT: 0, sup: null, coolant: NaN, voltage: NaN, air: NaN, thr: NaN, load: NaN, t: 0 },
   x: 0, y: 0, h: -Math.PI / 2, dist: null, off: 0, lean: 0, lastBrg: null, lastBrgT: 0,
   recording: false, track: [], recKm: 0,
   trip: Object.assign({ a: 0, b: 0, tank: 0, odo: 0, ride: 0, vmax: 0 }, store.get(tripKey(), {})),
@@ -309,9 +310,12 @@ function dispSpeed() {
 }
 const appGearNow = () => obdLive() ? appGear(S.obd.rpm, S.obd.speed) : -1;
 const gearTxt = () => { const g = appGearNow(); return g === -1 ? "-" : g === 0 ? "N" : String(g); };
-const rangeKm = () => Math.max(0, O.tank - S.trip.tank * O.cons / 100) / O.cons * 100;
+// Tankfüllstand vom Steuergerät (PID 2F), falls die Maschine ihn liefert – sonst aus gefahrenen km geschätzt
+const fuelObd = () => S.obd.fuel != null && !isNaN(S.obd.fuel) && now() - (S.obd.fuelT || 0) < 90000;
+const fuelLiters = () => fuelObd() ? O.tank * S.obd.fuel / 100 : Math.max(0, O.tank - S.trip.tank * O.cons / 100);
+const rangeKm = () => fuelLiters() / O.cons * 100;
 // Mehr als 25 % über die volle Tankreichweite gefahren → „Getankt“ wurde vergessen: Reichweite unbekannt statt 0 (keine Fehlwarnungen)
-const rangeKnown = () => S.trip.tank * O.cons / 100 <= O.tank * 1.25;
+const rangeKnown = () => fuelObd() || S.trip.tank * O.cons / 100 <= O.tank * 1.25;
 
 // ---------------------------------------------------------------- Modul 07-android-daten-demo.js
 // ============================================================  Daten von Android (oder Demo)
@@ -351,7 +355,19 @@ function applyGps(g) {
   if (!was) toast("GPS-Empfang");
 }
 window.T7 = {
-  update(json) { const j = typeof json === "string" ? JSON.parse(json) : json; if (SAVE.demo) return; if (j.gps) applyGps(j.gps); if (j.obd) { Object.assign(S.obd, j.obd); if (j.obd.live) S.obd.t = now(); } },
+  update(json) {
+    const j = typeof json === "string" ? JSON.parse(json) : json; if (SAVE.demo) return; if (j.gps) applyGps(j.gps);
+    if (j.obd) {
+      const o = j.obd, r = o.rpm; delete o.rpm;
+      if (o.fuel != null) S.obd.fuelT = now();
+      Object.assign(S.obd, o); if (o.live) S.obd.t = now();
+      if (r != null && now() - RPMF.tIn > 1000) rpmSample(r, 125);   // Ersatz, falls der schnelle Weg (rpmIn) fehlt
+      dtcAutoCheck();
+    }
+  },
+  rpmIn(v, age) { if (SAVE.demo) return; RPMF.tIn = now(); rpmSample(+v, +age || 0); },
+  obdSup(list) { S.obd.sup = list; S.obd.fuelSup = list.includes(0x2F); },
+  sniffResult(j) { j = typeof j === "string" ? JSON.parse(j) : j; SNIFF.last = j; showSniff(j); },
   setRoute(json) {
     const j = typeof json === "string" ? JSON.parse(json) : json;
     if (NAV && !(j && j.restore)) { NAV = null; UI.nav = null; UI.navPending = null; store.set("t7nav", null); }   // neue GPX-Route ersetzt die Navigation
@@ -383,7 +399,7 @@ window.T7 = {
     }
     POIS = items; UI.ckKey = ""; placePois(); buildBoxes(); if (RP.open) renderRoutePois();
   },
-  dtcResult(json) { const j = typeof json === "string" ? JSON.parse(json) : json; S.dtc = j.codes; renderDtc(); toast(j.codes == null ? "Keine gültige Antwort vom Motorrad" : j.codes.length ? `${j.codes.length} Fehler gespeichert` : "Keine Fehler gespeichert"); },
+  dtcResult(json) { const j = typeof json === "string" ? JSON.parse(json) : json; S.dtc = j.codes; renderDtc(); const quiet = DTCA.quiet; DTCA.quiet = false; if (quiet && !(j.codes && j.codes.length)) return; toast(j.codes == null ? "Keine gültige Antwort vom Motorrad" : j.codes.length ? `${j.codes.length} Fehler gespeichert` : "Keine Fehler gespeichert"); },
   dtcCleared(ok) { toast(ok ? "Fehlerspeicher gelöscht" : "Löschen fehlgeschlagen"); if (ok) { S.dtc = []; renderDtc(); } },
   toast(msg) { toast(msg); },
   libImported(n, of) { toast(n === of ? `${n} Dateien importiert` : `${n} von ${of} Dateien importiert`); LIB.filter = "import"; LIB.sort = "neu"; LIB.sel = 0; openLibrary(); },
@@ -433,6 +449,57 @@ function demoStep(dt) {
   S.lean += (clamp(Math.atan((D.speed / 3.6) ** 2 * q.k / 9.81) / RAD, -52, 52) - S.lean) * Math.min(1, dt * 4);
   S.obd = { status: "Demo", live: true, speed: Math.round(D.speed), rpm: Math.round(D.rpm / 4) * 4, coolant: Math.round(D.coolant), voltage: 13.9, air: 14, thr: Math.round(clamp(10 + D.rpm / 120, 0, 100)), load: 40, t: now() };
 }
+
+// =====================================================================  Drehzahl: Interpolation gegen die Dongle-Latenz
+// Jeder Messwert kommt mit seinem Alter an. Aus den letzten zwei Werten wird die Änderung pro Sekunde geschätzt und
+// bis zu 150 ms in die Gegenwart weitergerechnet (gleicht die Verzögerung aus), dann pro Bild weich nachgeführt.
+const RPMF = { a: null, b: null, disp: NaN, tIn: 0 };
+function rpmSample(v, ageMs) {
+  if (!isFinite(v)) return;
+  const t = now() - Math.max(0, Math.min(800, ageMs));
+  if (RPMF.b && t <= RPMF.b.t) return;              // alte/doppelte Werte ignorieren
+  RPMF.a = RPMF.b; RPMF.b = { v, t };
+  S.obd.rpmRaw = v;
+  if (isNaN(RPMF.disp) || O.rpmSmooth === false) { RPMF.disp = v; S.obd.rpm = v; }
+}
+function rpmSmooth(dt) {
+  const b = RPMF.b; if (!b) return;
+  if (O.rpmSmooth === false) { S.obd.rpm = b.v; RPMF.disp = b.v; return; }
+  let target = b.v;
+  const a = RPMF.a, age = now() - b.t;
+  if (a && b.t - a.t > 10 && b.t - a.t < 700 && age < 600) {
+    const slope = clamp((b.v - a.v) / ((b.t - a.t) / 1000), -15000, 15000);   // U/min pro Sekunde
+    target = b.v + slope * Math.min(age, 150) / 1000;
+  }
+  target = clamp(target, 0, 11500);
+  const k = 1 - Math.exp(-dt / 0.05);                 // ~50 ms Nachführzeit: flüssig, aber kaum Verzug
+  RPMF.disp = isNaN(RPMF.disp) ? target : RPMF.disp + (target - RPMF.disp) * k;
+  S.obd.rpm = RPMF.disp;
+}
+
+// =====================================================================  Fehlerspeicher automatisch lesen
+// Nach jedem Verbinden einmal (Zündung an): meldet sich nur, wenn Fehler gespeichert sind.
+const DTCA = { wasLive: false, at: 0, done: false, quiet: false };
+function dtcAutoCheck() {
+  const live = obdLive();
+  if (live && !DTCA.wasLive) { DTCA.at = now() + 4000; DTCA.done = false; }
+  DTCA.wasLive = live;
+  if (live && !DTCA.done && O.dtcAuto !== false && now() > DTCA.at) { DTCA.done = true; DTCA.quiet = true; call("readDtc"); }
+}
+
+// =====================================================================  CAN-Mitschnitt (Tankgeber suchen)
+const SNIFF = { last: null };
+function canSniff() {
+  if (SAVE.demo || !NATIVE || !obdLive()) { toast("OBD-Dongle nicht verbunden"); return "kein OBD"; }
+  call("canSniff", 15); return "CAN-Mitschnitt";
+}
+function showSniff(j) {
+  const ids = j.ids || [];
+  if (!ids.length) { toast("Keine CAN-Botschaften empfangen – der Adapter kann evtl. nicht mithören"); return; }
+  const rows = ids.slice(0, 40).map((x) => ({ icon: x.var > 1 ? "≈" : "=", color: x.var > 1 ? "#1e88e5" : "#5b6472", label: `ID ${x.id} · ${x.n}×`, sub: `${x.last.replace(/(..)/g, "$1 ").trim()} · ${x.var} versch. Werte`, fn: () => closeMenu() }));
+  openMenu(`CAN: ${ids.length} IDs · gespeichert als ${j.file}`, rows.concat([{ icon: "✕", color: "#5b6472", label: "Schließen", fn: () => closeMenu() }]), UI.menu);
+}
+window.T7obdDbg = { thr: () => VAL.thrNum(), rpmTxt: () => VAL.rpmTxt(), get S() { return S; }, get O() { return O; }, get SAVE() { return SAVE; }, RPMF, DTCA, rpmSample, fuelPct: () => typeof fuelObd === "function" && fuelObd() ? Math.round(S.obd.fuel) : null, range: () => rangeKm(), renderDtc: () => renderDtc(), showSniff };
 
 // ---------------------------------------------------------------- Modul 08-zaehler-statistik.js
 // ============================================================  Zähler & Statistik (laufen bei echten und Demo-Daten)
@@ -551,13 +618,13 @@ const VAL = {
   speed: () => { const s = dispSpeed(); return isNaN(s.v) ? "--" : String(Math.round(s.v)); },
   speedSrc: () => { const s = dispSpeed(); return "KM/H" + (s.src ? " · " + s.src : ""); },
   gear: gearTxt,
-  rpmTxt: () => obdLive() ? de(S.obd.rpm) : "--", rpmNum: () => obdLive() ? de(S.obd.rpm) : "--",
+  rpmTxt: () => obdLive() ? de(Math.round(S.obd.rpm / 10) * 10) : "--", rpmNum: () => obdLive() ? de(Math.round(S.obd.rpm / 10) * 10) : "--",
   coolNum: () => obdLive() && !isNaN(S.obd.coolant) ? String(S.obd.coolant) : "--",
   airNum: () => obdLive() && !isNaN(S.obd.air) ? String(S.obd.air) : "--",
-  thrNum: () => obdLive() && !isNaN(S.obd.thr) ? String(S.obd.thr) : "--",
+  thrNum: () => obdLive() && !isNaN(S.obd.thr) ? String(Math.round(S.obd.thr)) : "--",   // Gasgriff ganze Prozent
   loadNum: () => obdLive() && !isNaN(S.obd.load) ? String(S.obd.load) : "--",
   voltNum: () => obdLive() && !isNaN(S.obd.voltage) ? de(S.obd.voltage, 1) : "--",
-  fuelL: () => de(Math.max(0, O.tank - S.trip.tank * O.cons / 100), 1),
+  fuelL: () => de(fuelLiters(), 1), fuelLbl: () => fuelObd() ? `Tank (OBD) ${Math.round(S.obd.fuel)} %` : "Tank (gerechnet)", fuelPct: () => fuelObd() ? String(Math.round(S.obd.fuel)) : "--",
   tpF: () => "--", tpR: () => "--", tpFt: () => "", tpRt: () => "", tpms: () => "--", tpNote: () => "· keine Sensoren gekoppelt",
   tripA: () => de(S.trip.a, 1), tripB: () => de(S.trip.b, 1), ride: () => hm(S.trip.ride),
   avg: () => S.trip.ride > 60 ? de(S.trip.a / (S.trip.ride / 3600)) : "--",
@@ -1562,7 +1629,7 @@ function updateSegs() {
 }
 const CARD = {
   speed: { label: "KM/H", bind: "speed", big: true }, gear: { label: "GANG", bind: "gear", big: true }, alt: { label: "HÖHE M", bind: "alt" },
-  rpm: { label: "U/MIN", bind: "rpmNum" }, cool: { label: "MOTOR °C", bind: "coolNum", st: "cool" }, fuel: { label: "TANKSTELLE", bind: "poi_fuel" },
+  rpm: { label: "U/MIN", bind: "rpmNum" }, cool: { label: "MOTOR °C", bind: "coolNum", st: "cool" }, fuel: { label: "TANKSTELLE", bind: "poi_fuel" }, tankp: { label: "TANK %", bind: "fuelPct" }, thr: { label: "GAS %", bind: "thrNum" },
   trip: { label: "TRIP A KM", bind: "tripA" }, clock: { label: "UHR", bind: "clock" },
 };
 function buildCards() {
@@ -1597,12 +1664,20 @@ function renderRoadbook(force) {
   requestAnimationFrame(() => list.querySelectorAll("canvas[data-tul]").forEach((c) => { const b = BOXES[+c.dataset.tul]; if (b) drawTulip(c, b.kind, b.angle || 0); }));
 }
 const DTC_TEXT = { P0135: "Lambdasonde Heizung (Bank 1, Sensor 1)", P0217: "Motor-Übertemperatur", P0300: "Zündaussetzer erkannt", P0115: "Kühlmitteltemperatur-Sensor", P0120: "Drosselklappensensor", P0500: "Geschwindigkeitssensor", P0562: "Bordspannung zu niedrig", P0563: "Bordspannung zu hoch", P0335: "Kurbelwellensensor", P0130: "Lambdasonde (Bank 1, Sensor 1)", P0201: "Einspritzdüse Zylinder 1", P0202: "Einspritzdüse Zylinder 2" };
+const dtcBtns = () => `<div class="dtcbtns"><button data-dtc="read">🔧 Fehlerspeicher lesen</button>${S.dtc && S.dtc.length ? `<button data-dtc="clear" class="red">✕ Löschen</button>` : ""}<button data-dtc="auto" class="${O.dtcAuto !== false ? "on" : ""}">Automatisch: ${O.dtcAuto !== false ? "an" : "aus"}</button></div>`;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-dtc]"); if (!b) return;
+  const a = b.dataset.dtc;
+  if (a === "read") readDtc();
+  else if (a === "clear") openMenu("Fehler wirklich löschen?", [{ icon: "✓", color: "#c62828", label: "Ja, löschen", fn: () => { closeMenu(); return clearDtc(); } }, { icon: "✕", color: "#5b6472", label: "Abbrechen", fn: () => closeMenu() }], UI.menu);
+  else if (a === "auto") { O.dtcAuto = O.dtcAuto === false; saveOpts(); toast(`Fehlerspeicher automatisch lesen: ${O.dtcAuto ? "an" : "aus"}`); renderDtc(); }
+});
 function renderDtc() {
   const c = $("dtcCard");
-  if (S.dtc == null) { c.innerHTML = `<div class="lbl">Fehlerspeicher (OBD)</div><div class="dtchint" style="font-size:2.6cqh">Noch nicht gelesen.</div><div class="dtchint">OK: Fehlerspeicher lesen</div>`; return; }
-  if (!S.dtc.length) { c.innerHTML = `<div class="lbl">Fehlerspeicher (OBD)</div><div class="okline">✓ Keine Fehler gespeichert</div><div class="dtchint">OK: erneut lesen</div>`; return; }
+  if (S.dtc == null) { c.innerHTML = `<div class="lbl">Fehlerspeicher (OBD)</div><div class="dtchint" style="font-size:2.6cqh">Noch nicht gelesen.</div><div class="dtchint">OK: Fehlerspeicher lesen</div>${dtcBtns()}`; return; }
+  if (!S.dtc.length) { c.innerHTML = `<div class="lbl">Fehlerspeicher (OBD)</div><div class="okline">✓ Keine Fehler gespeichert</div><div class="dtchint">OK: erneut lesen</div>${dtcBtns()}`; return; }
   UI.carSel = clamp(UI.carSel, 0, S.dtc.length - 1);
-  c.innerHTML = `<div class="lbl">Fehlerspeicher · ${S.dtc.length} Eintrag${S.dtc.length > 1 ? "e" : ""}</div>` + S.dtc.map((d, i) => `<div class="dtcrow${i === UI.carSel ? " sel" : ""}"><b>${esc(d)}</b><span>${esc(DTC_TEXT[d] || "siehe Werkstatthandbuch")}</span><em>aktiv</em></div>`).join("") + `<div class="dtchint">OK: erneut lesen · OK lang → Schnellmenü: löschen</div>`;
+  c.innerHTML = `<div class="lbl">Fehlerspeicher · ${S.dtc.length} Eintrag${S.dtc.length > 1 ? "e" : ""}</div>` + S.dtc.map((d, i) => `<div class="dtcrow${i === UI.carSel ? " sel" : ""}"><b>${esc(d)}</b><span>${esc(DTC_TEXT[d] || "siehe Werkstatthandbuch")}</span><em>aktiv</em></div>`).join("") + `<div class="dtchint">OK: erneut lesen · OK lang → Schnellmenü: löschen</div>${dtcBtns()}`;
 }
 
 // ---------------------------------------------------------------- Modul 26-setup.js
@@ -1637,6 +1712,9 @@ const OPTS = [
   { id: "frost", label: "Glättewarnung unter 3 °C", vals: [true, false], grp: "Warnungen", hint: "Warnt bei Außentemperatur unter 3 °C vor Glätte." },
   { id: "pause", label: "Pausen-Erinnerung", vals: [0, 3600, 5400, 7200], fmt: (v) => v ? String(v / 3600).replace(".", ",") + " h" : "aus", grp: "Warnungen", hint: "Erinnert nach dieser Fahrzeit an eine Pause." },
   { id: "_obd", label: "OBD-Dongle wählen", grp: "Fahrzeug & Tank", hint: "Bluetooth-OBD-Adapter (ELM327) auswählen und verbinden." },
+  { id: "dtcAuto", label: "Fehlerspeicher automatisch lesen", vals: [true, false], fmt: (v) => v === false ? "aus" : "an", grp: "Fahrzeug & Tank", hint: "Liest nach jedem Verbinden (Zündung an) den Fehlerspeicher und sagt Bescheid, wenn etwas drinsteht." },
+  { id: "rpmSmooth", label: "Drehzahl flüssig (Interpolation)", vals: [true, false], fmt: (v) => v === false ? "aus (Rohwerte)" : "an", grp: "Fahrzeug & Tank", hint: "Rechnet zwischen den Messwerten des Dongles weiter und gleicht seine Verzögerung aus." },
+  { id: "_canSniff", label: "CAN-Mitschnitt (15 s)", grp: "Fahrzeug & Tank", fmtFn: () => S.obd.sup ? (S.obd.fuelSup ? "Tank per OBD: ja" : "Tank per OBD: nein") : "OK →", hint: "Hört 15 s den CAN-Bus mit (z. B. Tankgeber suchen: dabei Zündung an, Füllstand ändert sich nicht – Vergleich voll/leer)." },
   { id: "cons", label: "Verbrauch", vals: [3.8, 4.1, 4.3, 4.6, 4.8, 5.2], fmt: (v) => de(v, 1) + " l/100 km", grp: "Fahrzeug & Tank", hint: "Dein Durchschnittsverbrauch – Basis für Reichweite und Spritkosten." },
   { id: "tank", label: "Tankinhalt", vals: [16, 18, 20, 23], fmt: (v) => v + " l", grp: "Fahrzeug & Tank", hint: "Tankgröße der Maschine (Serie T7: 16 l)." },
   { id: "_maint", label: "Wartungsplaner", grp: "Fahrzeug & Tank", hint: "Öl, Kette, Ventile, Bremsflüssigkeit … nach Kilometern und Monaten." },
@@ -1735,6 +1813,7 @@ function setupActivate() {
     case "_clearRoute": res = endRoute(); break;
     case "_pois": res = reloadPois(); break;
     case "_obd": res = chooseObd(); break;
+    case "_canSniff": res = canSniff(); break;
     case "_learn": res = openLearnMenu(); break;
     case "_home1": O.home1 = O.home1.slice(1).concat(O.home1[0]); saveOpts(); res = "Home 1 getauscht"; toast(res); break;
     case "_calib": res = calibrate(); break;
@@ -3455,6 +3534,7 @@ function frame() {
     if (SAVE.demo) demoStep(dt);
     counters(dt);
     deadReckon(dt);
+    if (!SAVE.demo) rpmSmooth(dt);
     smoothView(dt);
     if (t - tTick > 120) { tTick = t; tick(); }
     if (t - tLive > 250) { tLive = t; liveChecks(); }
